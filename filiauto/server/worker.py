@@ -145,6 +145,7 @@ def main():
             if time.monotonic() >= next_background:
                 Billing(platform).tick()
                 notifications.tick()
+                operations.storage.retire_published_photos()
                 if scout_thread is None or not scout_thread.is_alive():
                     scout_thread=threading.Thread(target=run_scout,daemon=True)
                     scout_thread.start()

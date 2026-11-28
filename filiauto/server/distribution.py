@@ -1288,6 +1288,12 @@ class Distribution:
                     tx.set(lane_ref,{'confirmedAt':confirmed})
                     tx.set(publication,{'state':receipt['state'],'price_cents':offer['price_cents'],'verified':offer.get('source')=='shopee','jobId':row.id,'at':confirmed,'real_delivery':False})
                     tx.update(ref,{'state':receipt['state'],'receipt':receipt,'completedAt':confirmed,'real_delivery':False})
+                    mid=(current.get('snapshot') or {}).get('photo_asset')
+                    if (receipt['state']=='sent' and mid and current.get('workflow')=='automated'
+                            and current.get('origin')=='auto_scout'):
+                        tenant=self.db.collection('tenants').document(job['tenantId'])
+                        tx.set(tenant.collection('media').document(mid),{'autoCleanupAt':confirmed+timedelta(minutes=1),
+                            'autoCleanupActor':job['actor'],'autoCleanupJob':row.id},merge=True)
                     tx.create(self.db.collection('tenants').document(job['tenantId']).collection('audit').document(),{'actor':job['actor'],'action':'distribution.'+receipt['state'],'resource':row.id,'at':firestore.SERVER_TIMESTAMP})
                     job_event(self.db,receipt['state'],{'id':row.id,**current},tx,confirmed_at=confirmed,simulated=receipt['state']=='simulated')
                 finish(self.db.transaction())

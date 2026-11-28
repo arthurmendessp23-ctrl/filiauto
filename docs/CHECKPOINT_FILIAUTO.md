@@ -1,3 +1,9 @@
+## Fotos temporárias do garimpo automático
+
+O armazenamento local cheio impedia gravar fotos das ofertas recém-encontradas. A publicação automática continua exigindo mídia válida. Após o aceite do WhatsApp, a tarefa marca a foto para limpeza durável. O trabalhador remove apenas a foto de origem automática que passou pela verificação de referências, com baixa transacional de bytes. O histórico conserva produto, preço, link, texto e estado.
+
+Fotos compartilhadas com tarefas em andamento ou incertas, artes, modelos, ofertas manuais ou favoritas ficam protegidas. O teste no Docker isolado verificou o bloqueio enquanto existe uma referência protegida, a liberação de espaço e a preservação do registro do envio.
+
 ## Cobertura das automações, SmartFlow e design compartilhado
 
 As rotinas agora usam ofertas prontas e slots possíveis para estimar cobertura por grupo. O limiar anterior usava a contagem de tarefas pendentes e em andamento, incluindo tarefas que podiam estar vencidas ou sem mídia utilizável. Com intervalo de 10 min, a nova política parte de meta de 120 min, atenção em 60 min e estado crítico em 30 min. A média persistida até a reposição ajusta a política dentro da capacidade existente. Pesquisa e publicação continuam independentes. O código Shopee 10000 mantém o cursor e tem espera progressiva se a varredura toda falhar. O motivo interno do evento original segue sem comprovação.

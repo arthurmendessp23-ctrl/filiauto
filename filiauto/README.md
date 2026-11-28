@@ -164,6 +164,8 @@ O catálogo inicial tem Gratuito permanente e Pro demonstrativo a **R$ 29,90/mê
 
 ## Segurança
 
+Fotos de ofertas do garimpo automático permanecem no armazenamento privado enquanto a tarefa estiver ativa. Após o aceite do envio pelo WhatsApp, o worker pode liberar o arquivo quando ele já não for necessário. Fotos manuais, artes, favoritos e tentativas de resultado incerto ficam protegidos. Produto, preço, link, texto e estado continuam no histórico.
+
 - Backend valida sessão, função, assinatura e escopo de cada operação. Administração global usa TOTP e elevação temporária de sessão.
 - Cookie de sessão opaco, HttpOnly e SameSite Strict. O backend valida origem e estado do usuário.
 - Credenciais de integração são cifradas por operação. Mídia e dados privados são acessados com autorização. Backups e volumes exigem proteção do host.

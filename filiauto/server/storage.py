@@ -101,6 +101,74 @@ class Storage:
         if exists(tenant.collection('media').document(mid).collection('references')):return True
         return False
 
+    def automatic_photo_references(self,tid,mid,jid,tx):
+        """Only retire images proven to come from accepted automatic publications."""
+        tenant,_=self.refs(tid)
+        media=tenant.collection('media').document(mid)
+        jobs=self.db.collection('distributionJobs')
+        job=jobs.document(jid).get(transaction=tx).to_dict() or {}
+        def accepted(value):
+            return (value.get('tenantId')==tid and value.get('workflow')=='automated'
+                    and value.get('origin')=='auto_scout' and value.get('state')=='sent'
+                    and (value.get('receipt') or {}).get('transport_accepted') is True
+                    and (value.get('snapshot') or {}).get('photo_asset')==mid)
+        if not accepted(job):return None
+        brand=tenant.collection('settings').document('brand').get(transaction=tx).to_dict() or {}
+        if brand.get('logo_asset')==mid:return None
+        def matching(collection,field):
+            return collection.where(filter=firestore.FieldFilter(field,'==',mid)).limit(21).get(transaction=tx)
+        if matching(tenant.collection('offers'),'logo_asset'):return None
+        versions=self.db.collection_group('versions')
+        if matching(versions,'snapshot.logo_asset'):return None
+        art_jobs=self.db.collection('jobs').where(filter=firestore.FieldFilter('tenantId','==',tid))
+        for field in ('snapshot.photo_asset','snapshot.logo_asset','mediaId'):
+            if matching(art_jobs,field):return None
+        scoped=jobs.where(filter=firestore.FieldFilter('tenantId','==',tid))
+        for field in ('snapshot.logo_asset','mediaId'):
+            if matching(scoped,field):return None
+        published=matching(scoped,'snapshot.photo_asset')
+        if len(published)>20 or not all(accepted(row.to_dict()) for row in published):return None
+        offer_ids={row.to_dict().get('offerId') for row in published}
+        revisions=matching(versions,'snapshot.photo_asset')
+        if len(revisions)>20:return None
+        for revision in revisions:
+            offer=revision.reference.parent.parent
+            value=revision.to_dict()
+            if (offer.parent.id!='offers' or offer.parent.parent!=tenant or offer.id not in offer_ids
+                    or (value.get('snapshot') or {}).get('origin')!='auto_scout'):return None
+        references=media.collection('references').limit(21).get(transaction=tx)
+        ids={row.id for row in published}
+        if len(references)>20 or any(row.to_dict().get('kind')!='distribution' or
+            row.to_dict().get('jobId') not in ids for row in references):return None
+        offers=matching(tenant.collection('offers'),'photo_asset')
+        if len(offers)>20 or any(row.id not in offer_ids or row.to_dict().get('origin')!='auto_scout' for row in offers):
+            return None
+        members=tenant.collection('members').limit(21).get(transaction=tx)
+        if len(members)>20:return None
+        favorite_refs=[member.reference.collection('favorites').document(oid)
+                       for member in members for oid in offer_ids if oid]
+        if favorite_refs and any(row.exists for row in self.db.get_all(favorite_refs,transaction=tx)):return None
+        for offer in offers:
+            active=scoped.where(filter=firestore.FieldFilter('offerId','==',offer.id)).where(
+                filter=firestore.FieldFilter('state','in',['pending','running','review','unknown']))
+            if active.limit(1).get(transaction=tx):return None
+        snapshots=matching(tenant.collection('productSnapshots'),'photo_asset')
+        if len(snapshots)>20:return None
+        return offers,snapshots,published,references,revisions
+
+    def retire_published_photos(self,limit=4):
+        rows=self.db.collection_group('media').where(
+            filter=firestore.FieldFilter('autoCleanupAt','<=',now())).order_by('autoCleanupAt').limit(limit).get()
+        for row in rows:
+            data=row.to_dict()
+            try:
+                result=self.remove(data['autoCleanupActor'],row.reference.parent.parent.id,row.id,
+                                   automatic_job=data['autoCleanupJob'])
+            except (AccessDenied,ValueError,OSError):
+                result=False
+            if not result:
+                row.reference.update({'autoCleanupAt':now()+timedelta(hours=1)})
+
     def inventory(self,uid,tid,before='',size=20):
         self.p.require(uid,tid,'offers',owner=True)
         self.ensure(uid,tid)
@@ -122,7 +190,7 @@ class Storage:
         return {'bytes':(usage.get().to_dict() or {}).get('bytes',0),'limit_bytes':self.p.features(tid)['limits'].get('storage_mb',250)*1024*1024,
                 'items':items,'next_cursor':rows[size-1].id if len(rows)>size else None}
 
-    def remove(self,uid,tid,mid,*,failed_write=False):
+    def remove(self,uid,tid,mid,*,failed_write=False,automatic_job=None):
         from .operations import identifier
         if not failed_write:
             self.p.require(uid,tid,'offers',owner=True,write=True)
@@ -139,6 +207,15 @@ class Storage:
             if data.get('state')=='deleting':return data.get('deleteFence')
             if failed_write:
                 if data.get('state')!='reserved' or data.get('createdBy')!=uid:raise AccessDenied
+            elif automatic_job:
+                if data.get('kind')!='product' or data.get('state')!='active':return False
+                found=self.automatic_photo_references(tid,mid,identifier(automatic_job),tx)
+                if found is None:return False
+                offers,snapshots,published,references,revisions=found
+                for row in (*offers,*snapshots):tx.update(row.reference,{'photo_asset':None})
+                for row in published:tx.update(row.reference,{'snapshot.photo_asset':None,'photoRetiredAt':now()})
+                for row in revisions:tx.update(row.reference,{'snapshot.photo_asset':None})
+                for row in references:tx.delete(row.reference)
             elif data.get('createdAt',now())>now()-timedelta(hours=24) or self.protected(tid,mid,tx):
                 raise ValueError('O arquivo é recente ou continua referenciado. Nada foi removido.')
             tx.update(media,{'state':'deleting','deleteFence':fence})
@@ -161,8 +238,10 @@ class Storage:
             data=media.get(transaction=tx).to_dict() or {}
             totals=usage.get(transaction=tx).to_dict() or {}
             if data.get('state')!='deleting' or data.get('deleteFence')!=effective:return
-            tx.update(media,{'state':'deleted','deletedAt':now(),'gcAt':firestore.DELETE_FIELD})
+            tx.update(media,{'state':'deleted','deletedAt':now(),'gcAt':firestore.DELETE_FIELD,'autoCleanupAt':firestore.DELETE_FIELD,
+                             'autoCleanupActor':firestore.DELETE_FIELD,'autoCleanupJob':firestore.DELETE_FIELD})
             tx.update(usage,{'bytes':max(0,totals.get('bytes',0)-data.get('size_bytes',0))})
-            tx.create(tenant.collection('audit').document(),{'actor':uid,'action':'media.orphan.removed','resource':mid,'at':now()})
+            tx.create(tenant.collection('audit').document(),{'actor':uid,'action':'media.automatic.retired' if automatic_job else 'media.orphan.removed',
+                'resource':mid,'at':now()})
         finish(self.db.transaction())
         return True

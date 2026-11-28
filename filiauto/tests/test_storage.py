@@ -87,3 +87,41 @@ class StorageTest(unittest.TestCase):
         self.login(self.a)
         self.repo.db.collection('tenants').document(self.ta).collection('members').document(self.a['localId']).update({'role':'reader'})
         self.assertEqual(self.client.get('/api/v1'+path).status_code,404)
+
+    def test_automatic_photo_cleanup_preserves_history_and_shared_media(self):
+        uid=self.a['localId']
+        storage=self.operations.storage
+        tenant,usage=storage.refs(self.ta)
+        mid=self.upload()
+        offer=self.operations.save_draft(uid,self.ta,Draft(name='Oferta automática',price_cents=2000,
+            photo_asset=mid,url='https://example.test/affiliate'),origin='auto_scout')
+        oid=offer['id']
+        photo=self.operations.file(uid,self.ta,mid)
+        size=photo.stat().st_size
+        before=usage.get().get('bytes')
+        snapshot=tenant.collection('productSnapshots').document()
+        snapshot.set({'photo_asset':mid,'name':offer['name']})
+        jobs=self.repo.db.collection('distributionJobs')
+        sent=jobs.document(uuid4().hex)
+        payload={'tenantId':self.ta,'offerId':oid,'workflow':'automated','origin':'auto_scout','state':'sent',
+                 'receipt':{'transport_accepted':True},'snapshot':{'photo_asset':mid,'price_cents':2000},'message':'Texto original'}
+        sent.set(payload)
+        other=jobs.document(uuid4().hex)
+        other.set({**payload,'state':'unknown'})
+        media=tenant.collection('media').document(mid)
+        media.collection('references').document('distribution-'+sent.id).set({'kind':'distribution','jobId':sent.id})
+        self.assertFalse(storage.remove(uid,self.ta,mid,automatic_job=sent.id))
+        self.assertTrue(photo.exists())
+        other.delete()
+        self.operations.favorite(uid,self.ta,oid,True)
+        self.assertFalse(storage.remove(uid,self.ta,mid,automatic_job=sent.id))
+        self.operations.favorite(uid,self.ta,oid,False)
+        media.update({'autoCleanupAt':now()-timedelta(minutes=1),'autoCleanupJob':sent.id,'autoCleanupActor':uid})
+        storage.retire_published_photos()
+        self.assertFalse(photo.exists())
+        self.assertEqual(usage.get().get('bytes'),before-size)
+        self.assertEqual(sent.get().get('state'),'sent')
+        self.assertEqual(sent.get().get('message'),'Texto original')
+        self.assertEqual(sent.get().get('snapshot.price_cents'),2000)
+        self.assertIsNone(snapshot.get().get('photo_asset'))
+        self.assertFalse(storage.remove(uid,self.ta,mid,automatic_job=sent.id))
