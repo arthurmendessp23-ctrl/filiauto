@@ -1,0 +1,25 @@
+.smartflow { display: grid; gap: 14px; min-width: 0; }
+.smartflow h2, .smartflow p { margin-block: 0 5px; }
+.smartflow h2 svg { vertical-align: -.18em; color: var(--accent); }
+.smartflow-compact { border-top: 1px solid var(--line); padding-top: 14px; }
+.smartflow-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.smartflow-identity small { display: block; color: var(--muted); }
+.smartflow-counts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(110px,100%),1fr)); gap: 8px; margin: 0; }
+.smartflow-counts > div { min-width: 0; border: 1px solid var(--line); background: var(--elevated); padding: 10px; border-radius: 10px; }
+.smartflow-counts dt { color: var(--muted); font-size: .82rem; }
+.smartflow-counts dd { margin: 3px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.smartflow-status { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: .88rem; }
+.smartflow-status strong { color: var(--accent); }
+.smartflow-warning { border-left: 3px solid var(--accent); padding: 8px 12px; background: var(--elevated); }
+.smartflow-section { border-top: 1px solid var(--line); padding-block: 14px 6px; }
+.smartflow-section summary { cursor: pointer; }
+.smartflow-product { display: flex; align-items: flex-start; gap: 14px; padding-block: 12px; border-bottom: 1px solid var(--line); }
+.smartflow-product > :first-child { width: 64px; height: 64px; flex: 0 0 64px; }
+.smartflow-product p { color: var(--muted); }
+.smartflow-timeline { list-style: none; padding: 0; margin: 12px 0; }
+.smartflow-timeline li { padding: 5px 10px 14px 16px; border-left: 2px solid var(--line); position: relative; }
+.smartflow-timeline li::before { content: ''; position: absolute; left: -5px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.smartflow-timeline li[data-level=error]::before { background: #ff838f; }
+.smartflow-timeline li[data-level=warning]::before { background: #ffd084; }
+.smartflow-timeline li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
+.smartflow-timeline time, .smartflow-timeline small { display: block; color: var(--muted); overflow-wrap: anywhere; }

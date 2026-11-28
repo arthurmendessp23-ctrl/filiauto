@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "fixture": true,
+  "source": "Exemplo público exclusivamente de teste",
+  "exported_at": "2026-11-19T12:00:00Z",
+  "rows": [
+    {"kind":"art_templates","source_id":"vitrine","data":{"name":"Vitrine de teste","headline":"Conheça o produto"}},
+    {"kind":"message_templates","source_id":"texto","data":{"name":"Texto de teste","body":"{nome}\n{preco}\n{link}"}},
+    {"kind":"niches","source_id":"casa","data":{"name":"Casa de teste","keywords":["casa"],"art_template_id":"vitrine","message_template_id":"texto"}},
+    {"kind":"scout_profiles","source_id":"coleta","data":{"name":"Pesquisa de teste","keywords":["casa"],"automatic":false}},
+    {"kind":"destinations","source_id":"destino","data":{"name":"Destino simulado de teste","channel":"simulation","niche_ids":["casa"],"scout_profile_id":"coleta","interval_minutes":60,"daily_limit":3,"windows":[{"weekdays":[0,1,2,3,4],"start":"09:00","end":"18:00"}]}},
+    {"kind":"offers","source_id":"oferta","data":{"name":"Produto fictício de teste","price_cents":1990,"headline":"Exemplo ilustrativo","niche":"Casa de teste","art_template_id":"vitrine","message_template_id":"texto"}},
+    {"kind":"brand","source_id":"marca","data":{"brand":"Vitrine fictícia","color":"#164b3b","secondary_color":"#d8ef9a"}},
+    {"kind":"whitelist","source_id":"contato","data":{"name":"Contato fictício","phone":"5511999990000","arts":true,"messages":true}},
+    {"kind":"automations","source_id":"rotina","data":{"name":"Rotina de teste desativada","destination_ids":["destino"],"source":"scout","scout_profile_id":"coleta","enabled":false,"consent":false}},
+    {"kind":"history","source_id":"evento","data":{"action":"Rascunho demonstrativo criado","at":"2026-11-18T12:00:00Z","note":"Histórico fictício; não representa envio."}},
+    {"kind":"commissions","source_id":"comissao","data":{"order_id":"pedido-ficticio","item_id":"item-ficticio","purchased_at":"2026-11-18T12:00:00Z","sales_cents":1990,"commission_cents":null,"order_status":"completed","commission_status":"unknown","niche":"Casa de teste"}},
+    {"kind":"preferences","source_id":"preferencias","data":{"theme":"system","timezone":"America/Sao_Paulo"}}
+  ]
+}

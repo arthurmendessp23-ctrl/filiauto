@@ -1,0 +1,136 @@
+name: filiauto-development
+
+x-backend: &backend
+  image: filiauto-api:${FILIAUTO_ENV:-development}
+  build:
+    context: .
+    target: web
+  init: true
+  environment: &environment
+    FILIAUTO_ENV: ${FILIAUTO_ENV:-development}
+    FILIAUTO_CONTAINER: "1"
+    FILIAUTO_ORIGIN: ${FILIAUTO_ORIGIN:-http://127.0.0.1:8769}
+    FILIAUTO_DATA: /data/app
+    FILIAUTO_OLLAMA_LOCAL: ${FILIAUTO_OLLAMA_LOCAL:-0}
+    FILIAUTO_AI_COMPATIBLE_URL: ${FILIAUTO_AI_COMPATIBLE_URL:-}
+    FIRESTORE_EMULATOR_HOST: emulators:18089
+    FIREBASE_AUTH_EMULATOR_HOST: emulators:19099
+  volumes:
+    - app-state:/data
+    - ./server:/app/server:ro
+    - ./tests:/app/tests:ro
+  networks: [private, egress]
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    emulators:
+      condition: service_healthy
+
+services:
+  maintenance:
+    <<: *backend
+    profiles: [tools]
+    entrypoint: ["python", "-m", "server.backup"]
+    restart: "no"
+    volumes:
+      - app-state:/data
+      - sandbox-state:/state
+      - ./backups/${FILIAUTO_ENV:-development}:/backups
+      - ./server:/app/server:ro
+  emulators:
+    build:
+      context: .
+      target: emulators
+    image: filiauto-emulators:${FILIAUTO_ENV:-development}
+    init: true
+    environment:
+      FILIAUTO_PROJECT: ${FILIAUTO_PROJECT:-demo-filiauto-development}
+      FILIAUTO_PUBLIC_AUTH_PORT: ${FILIAUTO_AUTH_PORT:-19099}
+      JAVA_TOOL_OPTIONS: ${FILIAUTO_FIRESTORE_JAVA_OPTIONS:--Xms256m -Xmx2560m -XX:ActiveProcessorCount=2}
+    ports:
+      - "127.0.0.1:${FILIAUTO_AUTH_PORT:-19099}:19099"
+      - "127.0.0.1:${FILIAUTO_FIRESTORE_PORT:-18089}:18089"
+      - "127.0.0.1:${FILIAUTO_CONSOLE_PORT:-14000}:14000"
+    volumes:
+      - sandbox-state:/state
+      - ./docker/emulators.cjs:/app/emulators.cjs:ro
+    networks: [private, ingress]
+    restart: unless-stopped
+    stop_grace_period: 90s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('fs');require('./state-health.cjs').assertWritableState();if(fs.existsSync('/state/snapshot.failed'))process.exit(1);Promise.all([fetch('http://127.0.0.1:19099/'),fetch('http://127.0.0.1:18089/')]).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 15s
+
+  backend:
+    <<: *backend
+    command: ["uvicorn", "server.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--reload", "--no-proxy-headers"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/api/v1/health',headers={'Host':os.environ['FILIAUTO_ORIGIN'].split('://')[1]}); urllib.request.urlopen(r,timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *backend
+    image: filiauto-whatsapp-worker:${FILIAUTO_ENV:-development}
+    build:
+      context: .
+      target: whatsapp-worker
+    volumes:
+      - app-state:/data
+      - whatsapp-state:/data/whatsapp
+      - ./server:/app/server:ro
+      - ./tests:/app/tests:ro
+      - ./whatsapp:/app/whatsapp:ro
+    stop_grace_period: 30s
+    command: ["python", "-m", "server.worker"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.path.getmtime('/data/app/worker.heartbeat') < 90"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  frontend:
+    image: filiauto-frontend:${FILIAUTO_ENV:-development}
+    build:
+      context: .
+      target: frontend
+    init: true
+    ports:
+      - "127.0.0.1:${FILIAUTO_WEB_PORT:-8769}:8769"
+    volumes:
+      - ./web/src:/build/src:ro
+      - ./web/index.html:/build/index.html:ro
+      - ./web/vite.config.ts:/build/vite.config.ts:ro
+    networks: [private, ingress]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8769/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+networks:
+  private:
+    internal: true
+  egress:
+  ingress:
+
+volumes:
+  whatsapp-state:
+  sandbox-state:
+  app-state:

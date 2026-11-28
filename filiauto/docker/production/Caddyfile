@@ -1,0 +1,46 @@
+{
+    auto_https off
+    admin off
+    log {
+        level WARN
+        output stdout
+        format json
+    }
+}
+https://{$FILIAUTO_DOMAIN} {
+    tls /run/secrets/tls_certificate /run/secrets/tls_private_key
+    encode zstd gzip
+    @assets path /assets/*
+    header @assets Cache-Control "public, max-age=31536000, immutable"
+    @api path /api/*
+    respond /robots.txt "User-agent: *\nDisallow: /\n" 200
+    handle @api {
+        reverse_proxy backend:8000
+    }
+    @known path / /demo /planos /entrar /cadastro /app /admin /conta/assinatura /conta/cancelar /conta/recuperar /privacidade /termos /manutencao /assets/*
+    handle @known {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+    handle {
+        root * /srv
+        rewrite * /index.html
+        file_server {
+            status 404
+        }
+    }
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        Strict-Transport-Security "max-age=31536000"
+        -Server
+    }
+}
+http://127.0.0.1:8081 {
+    respond /healthz "ready" 200
+}
+http://{$FILIAUTO_DOMAIN} {
+    redir https://{$FILIAUTO_DOMAIN}{uri} permanent
+}

@@ -1,0 +1,14 @@
+.ops-logs { display:grid; gap:16px; }
+.ops-health { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+.ops-health div,.ops-events li { padding:10px 12px; border:1px solid var(--line); border-radius:9px; background:var(--surface); }
+.ops-health dt,.ops-events time { color:var(--muted); font-size:.8rem; }
+.ops-health dd { margin:4px 0 0; }
+.ops-health small { display:block; }
+.ops-events { display:grid; gap:6px; list-style:none; padding:0; }
+.ops-events summary { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; cursor:pointer; }
+.ops-events summary strong { font-weight:600; }
+.ops-events pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; }
+.ops-level { color:#c4adff; font-weight:650; }
+.ops-level.success { color:#75dfa8; }
+.ops-level.warning { color:#f0cc86; }
+.ops-level.error { color:#ff9aaa; }

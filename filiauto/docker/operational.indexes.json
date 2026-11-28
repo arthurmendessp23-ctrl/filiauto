@@ -1,0 +1,10 @@
+{
+  "indexes": [
+    {"collectionGroup":"operationalEvents","queryScope":"COLLECTION","fields":[{"fieldPath":"operation","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]},
+    {"collectionGroup":"operationalEvents","queryScope":"COLLECTION","fields":[{"fieldPath":"group","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]},
+    {"collectionGroup":"operationalEvents","queryScope":"COLLECTION","fields":[{"fieldPath":"automation","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]},
+    {"collectionGroup":"operationalEvents","queryScope":"COLLECTION","fields":[{"fieldPath":"level","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]},
+    {"collectionGroup":"distributionJobs","queryScope":"COLLECTION","fields":[{"fieldPath":"tenantId","order":"ASCENDING"},{"fieldPath":"destinationId","order":"ASCENDING"},{"fieldPath":"state","order":"ASCENDING"},{"fieldPath":"completedAt","order":"DESCENDING"}]}
+  ],
+  "fieldOverrides":[]
+}

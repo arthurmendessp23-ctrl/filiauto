@@ -1,0 +1,16 @@
+import {useEffect,useState} from 'react'
+import {api,errorMessage,money,type Workspace,type Offer} from './api'
+import {Icon} from './ui'
+import {SmartFlowDashboard} from './smartflow'
+type Group={id:string;name:string;active:boolean}
+type Summary={queued_own:number;simulated_own:number;real_publications:number;manual_pending:number;automated_pending:number;enabled_automations:number;paused_automations:number;groups:Group[];automation_access:boolean;financial:{coverage:string;orders:number|null;commission_cents:number|null}|null;connections:{provider:string;configured:boolean;status:string}[];channels:{status:string}[]}
+export function Dashboard2({workspace,navigate,canWrite}:{workspace:Workspace;navigate:(id:string)=>void;canWrite:boolean;open:(offer:Offer)=>void;offers:Offer[]}){
+ const root='/workspaces/'+workspace.tenant_id,[data,setData]=useState<Summary|null>(null),[notice,setNotice]=useState(''),[link,setLink]=useState('')
+ async function load(){setData(await api(root+'/overview'))}
+ useEffect(()=>{load().catch(e=>setNotice(errorMessage(e)))},[root])
+ const shopee=data?.connections.find(c=>c.provider==='shopee')
+ return <div className="simple-dashboard">{notice&&<p className="feedback" role="status">{notice}</p>}<div className="results-kpis">{[['Ofertas manuais pendentes',data?.manual_pending],['Ofertas automáticas pendentes',data?.automated_pending],['Automações ativas',data?.enabled_automations],['Automações pausadas',data?.paused_automations],['Ofertas enviadas',data?.real_publications],['Vendas',data?.financial?.orders],['Comissões informadas',data?.financial?.commission_cents==null?null:money(data.financial.commission_cents)]].map(([label,value])=><section className="panel" key={label}><span>{label}</span><strong>{value??'—'}</strong></section>)}</div><div className="demo-product-grid">{[['composer','offers','Criar ofertas',''],['scout','scout','Encontrar ofertas',''],['destinations','destinations','Meus grupos',''],['studio','studio','Criar arte','']].map(([id,icon,title,text])=><button className="panel" key={id} onClick={()=>navigate(id)}><Icon name={icon}/><h3>{title}</h3>{text&&<p>{text}</p>}</button>)}</div>
+ {data?.automation_access&&<SmartFlowDashboard root={root} groups={data.groups}/>}
+ <form className="quick-link" onSubmit={e=>{e.preventDefault();const url=new URL(location.href);url.searchParams.set('link',link);history.replaceState(null,'',url);navigate('composer')}}><label>Colar link de afiliado<input type="url" required value={link} onChange={e=>setLink(e.target.value)} placeholder="Cole o link da sua próxima oferta"/></label><button className="primary" disabled={!canWrite}>Preparar oferta</button></form>
+ <section className="panel"><h2>Minhas conexões</h2><div className="list-row"><span>WhatsApp</span><span>{data?.channels.some(c=>c.status==='connected')?'Conectado':data?.channels.some(c=>c.status==='connected_simulation')?'Demonstração':'Desconectado'}</span></div><div className="list-row"><span>Shopee</span><span>{!data?'—':shopee?.status==='verified'?'Conectada':shopee?.configured?'Aguardando validação':'Não configurada'}</span></div>{workspace.role==='owner'&&<button className="text-button" onClick={()=>navigate('integrations')}>Configurar conexões</button>}</section></div>
+}

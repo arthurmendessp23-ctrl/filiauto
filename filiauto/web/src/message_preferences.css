@@ -1,0 +1,14 @@
+.message-layout { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:18px;align-items:start;margin-top:14px }
+.message-layout form { min-width:0 }
+.message-variables { display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px }
+.message-variables .secondary { min-height:34px;padding:5px 10px;border-radius:999px }
+.message-layout textarea { width:100%;resize:vertical }
+.message-layout .row-actions { margin-top:14px }
+.message-chat { min-width:0;padding:14px;border:1px solid #244239;border-radius:14px;background:#101e1a }
+.message-chat small { display:block;margin:4px 0 }
+.message-chat-bubble { padding:12px;border-radius:12px;background:#204337;color:#f5fff9 }
+.message-chat-bubble img { display:block;width:100%;height:clamp(112px,22vw,220px);object-fit:contain;border-radius:9px;background:#f2f1f5;margin-bottom:10px }
+.message-chat-text { white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-size:.9rem }
+@media(max-width:820px){.message-layout{grid-template-columns:minmax(0,1fr)}}
+.message-group-style { display: grid; gap: 8px; margin: 12px 0; }
+.message-group-style button { justify-self: start; }

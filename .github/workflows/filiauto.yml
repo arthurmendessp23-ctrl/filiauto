@@ -1,0 +1,23 @@
+name: Filiauto
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Construir e iniciar sandbox independente
+        run: docker compose -f filiauto/compose.yaml up -d --build --wait
+      - name: Testar segurança, isolamento e operação
+        run: docker compose -f filiauto/compose.yaml exec -T backend python -m unittest discover -s tests -v
+      - name: Validar dependências
+        run: docker compose -f filiauto/compose.yaml exec -T backend pip check
+      - name: Testar links de autenticação do console
+        run: docker compose -f filiauto/compose.yaml exec -T emulators node --test test-console-links.cjs test-state-health.cjs
+      - name: Validar frontend
+        run: docker compose -f filiauto/compose.yaml exec -T frontend npm run build
+      - name: Encerrar sandbox
+        if: always()
+        run: docker compose -f filiauto/compose.yaml stop

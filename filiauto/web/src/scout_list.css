@@ -1,0 +1,28 @@
+.scout-product-list { display: grid; gap: 10px; }
+.reference-scout .scout-product {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+.scout-product .product-image {
+  width: 110px;
+  height: 110px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+.scout-product-copy { display: grid; justify-items: start; align-content: start; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.scout-product-copy h3 { margin: 0; font-size: 1rem; }
+.scout-product-price { font-size: 1.13rem; color: #bda3ff; }
+.scout-star { color: #f9ce68; }
+.scout-benefit { color: #60db9b; }
+.scout-commission { display: grid; gap: 5px; width: 100%; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 7px; }
+.scout-product-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: start; }
+.scout-product-actions > a { display: grid; place-items: center; text-decoration: none; min-height: 42px; }
+.scout-product-actions details { position: relative; }
+.scout-product-actions summary { cursor: pointer; list-style: none; display: grid; place-items: center; width: 42px; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; }
+.scout-product-actions details > button { position: absolute; z-index: 1; right: 0; top: calc(100% + 4px); background: var(--surface); white-space: nowrap; }
+@media (max-width: 550px) {
+  .reference-scout .scout-product { grid-template-columns: 72px minmax(0, 1fr); gap: 9px; }
+  .scout-product .product-image { width: 72px; height: 72px; }
+}
