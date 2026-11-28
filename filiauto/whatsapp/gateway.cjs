@@ -15,6 +15,7 @@ const emit = (key, revision, value) => process.stdout.write(JSON.stringify({key,
 function valid(command) {
   return command && /^[a-f0-9]{64}:[a-f0-9]{32}$/.test(command.key) && /^[a-f0-9]{32}$/.test(command.revision)
     && ['connect','disconnect','logout','refresh','send','check_groups'].includes(command.action)
+    && (command.restore===undefined || (command.action==='connect' && command.restore===true && command.phone_number===undefined))
     && (command.phone_number===undefined || (command.action==='connect' && typeof command.phone_number==='string' && /^[1-9][0-9]{7,14}$/.test(command.phone_number)));
 }
 function profile(key) {
@@ -76,17 +77,24 @@ function state(entry,value={}) {
   emit(entry.key,entry.revision,{state:status,number:entry.number||null,groups:inventoryFresh?entry.groups:[],photos,truncated:entry.truncated||false,inventory_error:!!entry.inventoryError||!inventoryFresh,...value});
 }
 async function heartbeat(entry) {
-  if(!entry.ready||entry.stopped||entry.pulsing)return;
-  entry.pulsing=true;
+  if(!entry.ready||entry.stopped)return;
+  const stalledSince=entry.unavailableSince??entry.pulsingAt;
+  if(stalledSince!==undefined && Date.now()-stalledSince>=45000){
+    await close(entry.key,entry.revision,false,'error');
+    return;
+  }
+  if(entry.pulsing)return;
+  entry.pulsing=true;entry.pulsingAt=Date.now();
   try{
     const current=await entry.client.getState().catch(()=>null);
     entry.transportState=current==='CONNECTED'?'connected':'reconnecting';
     entry.transportAt=Date.now();
+    entry.unavailableSince=current==='CONNECTED'?undefined:entry.unavailableSince??entry.transportAt;
     state(entry);
     if(current==='CONNECTED'&&Date.now()>=(entry.nextInventory||0))void inventory(entry);
-  }finally{entry.pulsing=false;}
+  }finally{entry.pulsing=false;entry.pulsingAt=undefined;}
 }
-async function close(key,revision,logout=false) {
+async function close(key,revision,logout=false,result='disconnected') {
   const entry=clients.get(key);
   if(entry) {
     if(!entry.closing){
@@ -103,13 +111,13 @@ async function close(key,revision,logout=false) {
     const directory=profile(key); // Validated own profile only; never resolves a legacy path.
     fs.rmSync(directory,{recursive:true,force:true});
   }
-  emit(key,revision,{state:'disconnected',groups:[],number:null});
+  if(result)emit(key,revision,{state:result,groups:[],number:null});
 }
 async function connect(command) {
   const previous=clients.get(command.key);
   if(previous?.revision===command.revision) return;
   if(previous && previous.revision!==command.previous_revision)return;
-  if(previous) await close(command.key,previous.revision);
+  if(previous) await close(command.key,previous.revision,false,null);
   if(clients.size>=maxClients) return emit(command.key,command.revision,{state:'capacity',groups:[],number:null});
   const phone=command.phone_number;
   const client=new Client({authStrategy:new LocalAuth({dataPath:profile(command.key),clientId:'filiauto'}),
@@ -118,9 +126,10 @@ async function connect(command) {
     puppeteer:{headless:true,executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-setuid-sandbox','--disable-dev-shm-usage']}});
   const entry={client,key:command.key,revision:command.revision,groups:[],ready:false,stopped:false};
   clients.set(command.key,entry);
-  entry.timeout=setTimeout(()=>{if(!entry.ready){void close(entry.key,entry.revision).then(()=>emit(entry.key,entry.revision,{state:'timeout',groups:[],number:null}));}},180000);
+  entry.timeout=setTimeout(()=>{if(!entry.ready)void close(entry.key,entry.revision,false,'timeout');},180000);
   client.on('qr',async qr=>{
     if(entry.stopped||phone)return;
+    if(command.restore){await close(entry.key,entry.revision,false,'link_required');return;}
     try {const png=await QRCode.toDataURL(qr,{width:320,margin:2});if(!entry.stopped)state(entry,{state:'qr',qr:png});}
     catch {state(entry,{state:'error'});}
   });
@@ -137,16 +146,15 @@ async function connect(command) {
     entry.number=await number(client).catch(()=>null);
     if(entry.stopped)return;
     if(phone&&entry.number!=='+'+phone){
-      await close(entry.key,entry.revision);
-      emit(entry.key,entry.revision,{state:'auth_failure',groups:[],number:null});return;
+      await close(entry.key,entry.revision,false,'auth_failure');return;
     }
     entry.ready=true;clearTimeout(entry.timeout);
     await heartbeat(entry);
   });
-  client.on('auth_failure',()=>{void close(entry.key,entry.revision).then(()=>emit(entry.key,entry.revision,{state:'auth_failure',groups:[],number:null}));});
+  client.on('auth_failure',()=>{if(!entry.stopped)void close(entry.key,entry.revision,false,command.restore?'link_required':'auth_failure');});
   client.on('disconnected',()=>{if(!entry.stopped)void close(entry.key,entry.revision);});
   // No incoming messages, group joins, anti-detection flags or account takeover.
-  void client.initialize().catch(()=>{if(!entry.stopped)void close(entry.key,entry.revision).then(()=>emit(entry.key,entry.revision,{state:'error',groups:[],number:null}));});
+  void client.initialize().catch(()=>{if(!entry.stopped)void close(entry.key,entry.revision,false,'error');});
 }
 const pending=new Map();
 async function command(value) {
@@ -196,6 +204,12 @@ readline.createInterface({input:process.stdin,terminal:false}).on('line',line=>{
   pending.set(value.key,next);void next.finally(()=>{if(pending.get(value.key)===next)pending.delete(value.key);});
 });
 setInterval(()=>{for(const entry of clients.values())void heartbeat(entry);},10000).unref();
-async function shutdown(){await Promise.all([...clients.values()].map(e=>close(e.key,e.revision)));process.exit(0);}
+let shuttingDown=false;
+async function shutdown(){
+  if(shuttingDown)return;
+  shuttingDown=true;
+  await Promise.all([...clients.values()].map(e=>close(e.key,e.revision,false,null)));
+  process.exit(0);
+}
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
 process.stdin.on('end',()=>void shutdown());

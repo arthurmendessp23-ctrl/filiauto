@@ -156,3 +156,55 @@ class WebWhatsAppTest(unittest.TestCase):
         self.repo.db.collection('tenants').document(self.ta).update({'status':'suspended'})
         with self.assertRaises(AccessDenied):self.event(conn,state='connected',number='+5500000000000',groups=[])
         self.assertEqual(ref.get().to_dict()['status'],'connecting')
+
+    def test_worker_start_recovers_saved_session_and_retries_transient_failure(self):
+        uid=self.a['localId']
+        conn=self.connect()
+        self.event(conn,state='connected',number='+5500000000000')
+        ref=self.service().ref(uid,self.ta,conn['id'])
+        session_key=self.ta+':'+conn['id']
+        control=self.repo.db.collection('webSessions').document(session_key)
+        # Compatibility with connected records written before linkedAt existed.
+        ref.update({'linkedAt':firestore.DELETE_FIELD})
+        runner=WebRunner(self.operations)
+        with patch.object(runner,'send') as send:
+            runner.tick()
+            self.assertEqual(ref.get().to_dict()['status'],'reconnecting')
+            send.assert_called_once_with(session_key,conn['revision'],'connect',None,phone_number=None,restore=True)
+            self.event(conn,state='error')
+            runner.tick()
+            self.assertEqual(send.call_count,1)
+            due=control.get().to_dict()['retryAt']
+            with patch('server.web_whatsapp.now',return_value=due):
+                runner.tick()
+            self.assertEqual(send.call_count,2)
+            self.event(conn,state='connected',number='+5500000000000')
+            self.assertEqual(ref.get().to_dict()['status'],'connected')
+            self.assertNotIn('recoveryAttempts',control.get().to_dict())
+            changed=self.service().change(uid,self.ta,conn['id'],Change(action='disconnect',expected_revision=conn['revision']))
+            self.event(changed,state='disconnected')
+            runner.tick()
+            self.assertEqual(send.call_count,2)
+
+    def test_reconnect_restores_without_phone_and_requires_link_after_revocation(self):
+        conn=self.connect()
+        self.event(conn,state='connected',number='+5500000000000')
+        uid=self.a['localId']
+        path='/workspaces/'+self.ta+'/whatsapp-web/'+conn['id']
+        self.service().ref(uid,self.ta,conn['id']).update({'observedAt':now()-timedelta(seconds=60)})
+        payload={'action':'reconnect','expected_revision':conn['revision']}
+        response=self.call(path,payload)
+        self.assertEqual(response.status_code,200,response.text)
+        change=response.json()
+        self.assertEqual(change['status'],'reconnecting')
+        self.assertEqual(conn['id'],change['id'])
+        self.assertEqual(self.call(path,payload).status_code,400)
+        self.event(conn,state='connected',number='+5500000000000')
+        self.assertEqual(self.call(path,method='GET').json()['status'],'reconnecting')
+        self.event(change,state='link_required')
+        self.assertEqual(self.call(path,method='GET').json()['status'],'link_required')
+        control=self.repo.db.collection('webSessions').document(self.ta+':'+conn['id']).get().to_dict()
+        self.assertFalse(control['active'])
+        self.assertNotIn('pairingEncrypted',control)
+        self.login(self.b)
+        self.assertEqual(self.call(path,{'action':'reconnect','expected_revision':change['revision']}).status_code,404)

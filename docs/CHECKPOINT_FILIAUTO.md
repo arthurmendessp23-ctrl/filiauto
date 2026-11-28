@@ -1,3 +1,11 @@
+## Recuperação de sessões do WhatsApp no Docker
+
+Na inicialização, o worker usa o mesmo perfil privado em `whatsapp-state`, indica **Reconectando** e aguarda a confirmação de prontidão do gateway. A parada fecha o navegador sem logout. A recuperação faz até duas novas tentativas após falhas transitórias, com 5 e 20 segundos de espera. Sessões desconectadas pelo usuário ou esquecidas continuam inativas.
+
+**Integrações → WhatsApp → Minhas conexões → Reconectar** tenta reutilizar a sessão sem pedir telefone. Quando o gateway detecta a exigência de nova vinculação, o painel oferece **Vincular novamente** por telefone ou QR. A recuperação preserva a autorização individual dos grupos e não executa comandos de publicação.
+
+Passaram 10 testes de conexão no Docker isolado, dois testes do gateway, o build do frontend e o fluxo no Chrome a 390 px com respostas simuladas. O worker da operação não foi reiniciado para esta validação.
+
 ## Estilos de mensagem na Central de IA
 
 A Central apresenta cinco estilos prontos, com prévia imediata do fone ilustrativo e **Desperta interesse** recomendado até o primeiro salvamento. O estilo é revisionado por operação ou grupo, separado do texto Pro existente. **Personalizar sem IA** abre o editor de Configurações. **Testar com minha IA** usa um produto fictício sob autorização explícita e as cotas existentes.

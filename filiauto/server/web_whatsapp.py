@@ -33,6 +33,7 @@ REJECTIONS = {
 }
 PAIRING_TTL = timedelta(minutes=3)
 PAIRING_FIELDS = ('pairingEncrypted','pairingUntil','pairingStartedAt')
+RECOVERY_DELAYS = (5, 20)
 
 def observed_status(connection):
     status=connection.get('status','disconnected')
@@ -54,7 +55,7 @@ class Connect(Command):
     phone_number: str | None = Field(default=None,max_length=35)
 
 class Change(Command):
-    action: str = Field(pattern=r'^(disconnect|logout|refresh)$')
+    action: str = Field(pattern=r'^(disconnect|logout|refresh|reconnect)$')
     expected_revision: str = Field(pattern=r'^[a-f0-9]{32}$')
 
 
@@ -146,7 +147,7 @@ class WebWhatsApp:
         ref=self.ref(uid,tid,cid);control=self.db.collection('webSessions').document(tid+':'+cid)
         @firestore.transactional
         def save(tx):
-            self.tenant(uid,tid,tx)
+            tenant=self.tenant(uid,tid,tx)
             connection=ref.get(transaction=tx).to_dict()
             current=control.get(transaction=tx).to_dict() or {}
             if not connection or connection['provider']!='whatsapp_web':raise AccessDenied
@@ -155,6 +156,17 @@ class WebWhatsApp:
                 if connection['status']!='connected':raise ValueError('Conecte o WhatsApp antes de atualizar os grupos.')
                 tx.update(control,{'refresh':current.get('refresh',0)+1,'active':True});return
             revision=secrets.token_hex(16)
+            if data.action=='reconnect':
+                if observed_status(connection)=='connected':return
+                if not connection.get('localConsentAt') or connection['status']=='disconnecting':
+                    raise ValueError('Aguarde a desconexão ou solicite uma nova vinculação.')
+                stamp=now()
+                tx.update(ref,{'status':'reconnecting','revision':revision,'runtimeEncrypted':None,'observedAt':stamp,'updatedAt':stamp})
+                tx.set(control,{'tenantId':tid,'connectionId':cid,'actor':uid,'revision':revision,
+                    'previousRevision':connection['revision'],'desired':'connected','active':True,'refresh':0,'restoreOnly':True})
+                tx.create(tenant.collection('audit').document(),{'actor':uid,'action':'whatsapp.web.reconnect_requested',
+                    'resource':cid,'at':firestore.SERVER_TIMESTAMP})
+                return
             tx.update(ref,{'status':'disconnecting','revision':revision,'runtimeEncrypted':None,'updatedAt':now()})
             tx.set(control,{'tenantId':tid,'connectionId':cid,'actor':uid,'revision':revision,'previousRevision':connection['revision'],'desired':data.action,'active':True,'refresh':0})
         save(self.db.transaction());return self.state(uid,tid,cid)
@@ -168,7 +180,7 @@ class WebWhatsApp:
         uid=value['actor'];self.p.actor_active(uid)
         ref=self.ref(uid,tid,cid)
         status=event.get('state')
-        if status not in {'qr','pairing','connecting','syncing','connected','reconnecting','disconnected','error','auth_failure','timeout','capacity'}:return
+        if status not in {'qr','pairing','connecting','syncing','connected','reconnecting','disconnected','error','auth_failure','timeout','capacity','link_required'}:return
         number=event.get('number')
         if not isinstance(number,str) or not re.fullmatch(r'\+\d{5,20}',number):number=None
         groups=[{'id':r['id'],'name':str(r.get('name','Grupo'))[:128]} for r in event.get('groups',[])[:500]
@@ -196,17 +208,27 @@ class WebWhatsApp:
             self.tenant(uid,tid,tx)
             current=control.get(transaction=tx).to_dict() or {};connection=ref.get(transaction=tx).to_dict() or {}
             if current.get('revision')!=revision or connection.get('revision')!=revision or connection.get('provider')!='whatsapp_web':return
-            terminal=status in {'disconnected','error','auth_failure','timeout','capacity'}
+            terminal=status in {'disconnected','error','auth_failure','timeout','capacity','link_required'}
             if current.get('desired')!='connected' and not terminal:return
             if status=='pairing' and (current.get('pairingUntil',now())<=now() or connection.get('status') in {'syncing','connected'}):return
             if status=='connected' and current.get('pairingEncrypted'):
                 expected=self.p.vault.decrypt(tid+':pairing:'+cid+':'+revision,current['pairingEncrypted'])
                 if number!='+'+expected:return
-            tx.update(ref,{'status':status,'runtimeEncrypted':encrypted,'observedAt':now(),'updatedAt':now()})
+            stamp=now()
+            attempts=current.get('recoveryAttempts',0)
+            retry=(status in {'disconnected','error','timeout'} and current.get('desired')=='connected'
+                   and (connection.get('linkedAt') or current.get('restoreOnly'))
+                   and not current.get('retryAt') and attempts<len(RECOVERY_DELAYS))
+            actual='reconnecting' if retry else status
+            changes={'status':actual,'runtimeEncrypted':encrypted,'observedAt':stamp,'updatedAt':stamp}
+            if status=='connected' and not connection.get('linkedAt'):changes['linkedAt']=stamp
+            tx.update(ref,changes)
             state={k:firestore.DELETE_FIELD for k in PAIRING_FIELDS if k in current} if status=='connected' or terminal else {}
-            if terminal:state.update(active=False,desired='disconnected')
+            if retry:state.update(retryAt=stamp+timedelta(seconds=RECOVERY_DELAYS[attempts]),recoveryAttempts=attempts+1,restoreOnly=True)
+            elif terminal:state.update(active=False,desired='disconnected')
+            if status=='connected' and 'recoveryAttempts' in current:state['recoveryAttempts']=firestore.DELETE_FIELD
             if state:tx.update(control,state)
-            if connection.get('status')!=status:record(self.db,'connection_state',tx=tx,operation=tid,connection=cid,reason=status)
+            if connection.get('status')!=actual:record(self.db,'connection_state',tx=tx,operation=tid,connection=cid,reason=actual)
         update(self.db.transaction())
 
 
@@ -337,11 +359,27 @@ class WebRunner:
                 except (ValueError,queue.Full):pass
         threading.Thread(target=read,args=(self.process,),daemon=True).start()
 
-    def send(self,key,revision,action,previous_revision=None,*,phone_number=None):
+    def send(self,key,revision,action,previous_revision=None,*,phone_number=None,restore=False):
         self.start()
         command={'key':key,'revision':revision,'previous_revision':previous_revision,'action':action}
         if phone_number:command['phone_number']=phone_number
+        if restore:command['restore']=True
         self.process.stdin.write(json.dumps(command)+'\n');self.process.stdin.flush()
+
+    def mark_restoring(self,row,value,connection_ref):
+        @firestore.transactional
+        def update(tx):
+            control=row.reference.get(transaction=tx).to_dict() or {}
+            connection=connection_ref.get(transaction=tx).to_dict() or {}
+            if (not control.get('active') or control.get('desired')!='connected'
+                    or control.get('revision')!=value['revision'] or connection.get('revision')!=value['revision']
+                    or control.get('retryAt')!=value.get('retryAt')):
+                return False
+            stamp=now()
+            tx.update(connection_ref,{'status':'reconnecting','runtimeEncrypted':None,'observedAt':stamp,'updatedAt':stamp})
+            tx.update(row.reference,{'restoreOnly':True,'retryAt':firestore.DELETE_FIELD})
+            return True
+        return update(self.db.transaction())
 
     def pairing_phone(self, row, revision):
         @firestore.transactional
@@ -403,7 +441,8 @@ class WebRunner:
             if row.id!=session_key or not re.fullmatch(r'[a-f0-9]{64}:[a-f0-9]{32}',session_key):continue
             try:
                 self.p.actor_active(uid)
-                connection=self.service.ref(uid,tid,cid).get().to_dict() or {}
+                connection_ref=self.service.ref(uid,tid,cid)
+                connection=connection_ref.get().to_dict() or {}
                 if connection.get('revision')!=value['revision'] or connection.get('provider')!='whatsapp_web':raise AccessDenied
             except AccessDenied:
                 if session_key in self.sent:self.send(session_key,value['revision'],'disconnect',value['revision'])
@@ -413,6 +452,9 @@ class WebRunner:
                     if current.get('revision')==value['revision']:tx.update(row.reference,{'active':False})
                 disable(self.db.transaction());self.sent.pop(session_key,None);continue
             signature=(value['revision'],value['desired'],value.get('refresh',0))
+            retry_at=value.get('retryAt')
+            if retry_at and retry_at>now():continue
+            if retry_at:self.sent.pop(session_key,None)
             if self.process and self.process.poll() is not None:self.sent={}
             previous=self.sent.get(session_key)
             if previous==signature:
@@ -421,13 +463,16 @@ class WebRunner:
                 continue
             action=value['desired']
             if action=='connected':action='refresh' if previous and previous[:2]==signature[:2] else 'connect'
+            restore=(action=='connect' and not value.get('pairingEncrypted')
+                     and (value.get('restoreOnly') or connection.get('linkedAt') or connection['status']=='connected'))
+            if restore and not self.mark_restoring(row,value,connection_ref):continue
             phone=None
             if action=='connect' and value.get('pairingEncrypted'):
                 phone=self.pairing_phone(row,value['revision'])
                 if not phone:
                     self.service.event({'key':session_key,'revision':value['revision'],'state':'timeout'})
                     continue
-            self.send(session_key,value['revision'],action,value.get('previousRevision'),phone_number=phone)
+            self.send(session_key,value['revision'],action,value.get('previousRevision'),phone_number=phone,restore=bool(restore))
             self.sent[session_key]=signature
         self.dispatch_pending()
 
@@ -473,4 +518,6 @@ def install(app,current_session):
     def pairing_code(tid:str,cid:str,session=Depends(current_session)):
         return service().pairing_code(session['uid'],tid,cid)
     @app.post('/api/v1/workspaces/{tid}/whatsapp-web/{cid}')
-    def change(tid:str,cid:str,data:Change,session=Depends(current_session)):return service().change(session['uid'],tid,cid,data)
+    def change(tid:str,cid:str,data:Change,session=Depends(current_session)):
+        if data.action=='reconnect':app.state.repository.limit_auth(session['uid'],'whatsapp-web.connect')
+        return service().change(session['uid'],tid,cid,data)

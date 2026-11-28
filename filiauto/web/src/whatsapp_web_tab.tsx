@@ -10,6 +10,7 @@ const status:Record<string,string>={
   pairing_expired:'Código expirado',syncing:'Autenticado · inicializando',connected:'Conectado e pronto',disconnected:'Desconectado',
   disconnecting:'Desconectando',reconnecting:'Reconectando',error:'Não foi possível conectar',
   auth_failure:'Vinculação não concluída',timeout:'Tempo de vinculação encerrado',capacity:'Limite local de dois números ativos atingido',
+  link_required:'Vincule o WhatsApp novamente',
 }
 const inProgress=['qr','pairing','connecting','syncing','reconnecting']
 const canRetry=['timeout','error','auth_failure','waiting_worker','qr','pairing','pairing_expired']
@@ -89,6 +90,19 @@ export function WhatsAppWebTab({workspace}:{workspace:Workspace}){
     if(connection&&inProgress.includes(connection.status)){setCurrent(connection);setTarget(undefined);return}
     setup(connection)
   }
+  async function reconnect(connection:Connection){
+    setTarget(undefined)
+    setPairing(null)
+    await run(async()=>{
+      const result=await api<Connection>(root+'/whatsapp-web/'+connection.id,'POST',{action:'reconnect',expected_revision:connection.revision})
+      setCurrent(result)
+    })
+  }
+  function recovery(connection:Connection){
+    if(connection.status==='link_required'){setup(connection);return}
+    if(inProgress.includes(connection.status)){begin(connection);return}
+    void reconnect(connection)
+  }
   async function copyCode(){
     if(!code||Date.parse(code.expires_at)<=Date.now())return
     try{await navigator.clipboard.writeText(code.code);setNotice('Código copiado. Abra o WhatsApp para confirmar.')}
@@ -110,7 +124,7 @@ export function WhatsAppWebTab({workspace}:{workspace:Workspace}){
       <span className="reference-whatsapp-icon"><Icon name="whatsapp" size={28}/></span>
       <h3>Conecte seu WhatsApp</h3>
       <p>Use um código no mesmo celular ou escaneie um QR Code.</p>
-      <button className="primary full" disabled={busy} onClick={()=>begin(web.find(c=>c.status!=='connected')||rows.find(c=>c.provider==='simulation')||null)}>Conectar WhatsApp</button>
+      <button className="primary full" disabled={busy} onClick={()=>begin(rows.find(c=>c.provider==='simulation')||null)}>Conectar WhatsApp</button>
     </section>
     {target!==undefined&&<section className="panel" role="dialog" aria-label="Autorizar conexão local">
       <h3>Escolha como conectar</h3>
@@ -145,8 +159,9 @@ export function WhatsAppWebTab({workspace}:{workspace:Workspace}){
         <p>Depois de confirmar no WhatsApp, volte ao Filiauto.</p></>
       :current.qr?<><img width={280} height={280} style={{maxWidth:'100%',height:'auto',background:'#fff'}} src={'/api/v1'+root+'/whatsapp-web/'+current.id+'/qr?v='+current.qr_revision} alt="QR Code para vincular seu WhatsApp"/><p>No celular: WhatsApp → Aparelhos conectados → Conectar aparelho.</p></>
       :current.status==='connected'?<><p>{current.number||'Número não informado pelo aparelho'}</p><p>{current.inventory_error?'Não foi possível atualizar os grupos. Use Atualizar grupos abaixo.':`${current.groups?.length||0} grupos disponíveis${current.truncated?' (lista limitada a 500)':''}.`}</p><a className="primary inline" href={'/app?area=destinations&connection='+current.id}>Selecionar meu grupo</a></>
-      :<p>{current.status==='pairing_expired'?'Solicite um novo código para continuar.':canRetry.includes(current.status)&&current.status!=='pairing'?'Você pode tentar reconectar ou escolher outro método.':'Aguarde a atualização do WhatsApp.'}</p>}
-      {canRetry.includes(current.status)&&<button className="secondary" disabled={busy} onClick={()=>setup(current)}>Atualizar vinculação</button>}
+      :<p>{current.status==='link_required'?'O WhatsApp pediu uma nova vinculação. Use código no mesmo celular ou escaneie um QR Code.':current.status==='pairing_expired'?'Solicite um novo código para continuar.':canRetry.includes(current.status)&&current.status!=='pairing'?'Tente recuperar a sessão salva ou vincule novamente.':'Aguarde a verificação da conexão.'}</p>}
+      {canRetry.includes(current.status)&&!inProgress.includes(current.status)&&<button className="secondary" disabled={busy} onClick={()=>void reconnect(current)}>Reconectar</button>}
+      {(canRetry.includes(current.status)||current.status==='link_required')&&<button className="secondary" disabled={busy} onClick={()=>setup(current)}>Vincular novamente</button>}
       {inProgress.includes(current.status)&&<button className="secondary" disabled={busy} onClick={()=>void disconnect(current)}>Cancelar vinculação</button>}
     </section>}
     <section className="panel"><h3>Minhas conexões</h3>
@@ -158,7 +173,7 @@ export function WhatsAppWebTab({workspace}:{workspace:Workspace}){
           <button className="secondary" disabled={busy} onClick={()=>void run(async()=>{
             await api(root+'/whatsapp-web/'+c.id,'POST',{action:'refresh',expected_revision:c.revision})
             setCurrent(await api(root+'/whatsapp-web/'+c.id));setNotice('Atualizando os grupos do aparelho.')
-          })}>Atualizar grupos</button></>:<button className="secondary" disabled={busy} onClick={()=>begin(c)}>{inProgress.includes(c.status)?'Acompanhar conexão':'Reconectar'}</button>}
+          })}>Atualizar grupos</button></>:<button className="secondary" disabled={busy||c.status==='disconnecting'} onClick={()=>recovery(c)}>{c.status==='link_required'?'Vincular novamente':inProgress.includes(c.status)?'Acompanhar conexão':'Reconectar'}</button>}
           <button className="secondary" disabled={busy} onClick={()=>void disconnect(c)}>Desconectar</button>
           <button className="text-button" disabled={busy} onClick={()=>{if(confirm('Esquecer o vínculo local? Será preciso vincular este número novamente.'))void run(async()=>{
             await api(root+'/whatsapp-web/'+c.id,'POST',{action:'logout',expected_revision:c.revision})

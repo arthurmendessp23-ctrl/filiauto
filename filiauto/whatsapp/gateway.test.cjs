@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 
-function gateway() {
+function gateway(restore=false) {
   const input=new EventEmitter();
   const events=[];
   let browser, pulse, clock=1000000;
@@ -34,11 +34,19 @@ function gateway() {
     Date:{now:()=>clock},setTimeout:()=>null,clearTimeout(){},
     setInterval:callback=>{pulse=callback;return {unref(){}};},
   });
-  input.emit('line',JSON.stringify({key,revision:'c'.repeat(32),action:'connect'}));
+  input.emit('line',JSON.stringify({key,revision:'c'.repeat(32),action:'connect',...(restore?{restore:true}:{})}));
   return {events, client:()=>browser, tick:(elapsed)=>{clock+=elapsed;pulse();}};
 }
 
 const drain = () => new Promise(resolve=>setImmediate(resolve));
+
+test('saved-session restore reports when WhatsApp asks to link again',async()=>{
+  const app=gateway(true);
+  await drain();
+  app.client().emit('qr','fixture');
+  await drain();
+  assert.deepEqual(app.events.map(event=>event.state),['link_required']);
+});
 
 test('gateway checks transport readiness independently of group inventory',async()=>{
   const app=gateway();

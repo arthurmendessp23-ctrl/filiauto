@@ -151,7 +151,7 @@ O catálogo inicial tem Gratuito permanente e Pro demonstrativo a **R$ 29,90/mê
 
 | Sintoma | O que verificar |
 | --- | --- |
-| WhatsApp desconectado | Abra **Integrações → WhatsApp**, use **Reconectar** e confira **Aparelhos conectados** no celular. Use **Atualizar grupos** após sincronizar. |
+| WhatsApp desconectado | Ao iniciar o Docker, o worker verifica as conexões ativas e tenta recuperar as sessões no volume `whatsapp-state`. Em **Integrações → WhatsApp → Minhas conexões**, use **Reconectar** para tentar recuperar a sessão salva. Se aparecer **Vincular novamente**, use código por telefone ou QR Code. |
 | Shopee recusou credenciais | Confira o App ID, o App Secret e se sua conta tem acesso à API de Afiliados. Teste a integração pelo painel. |
 | Produto não identificado | Confira o endereço, tente o link completo ou use **Informar dados**, preservando o link original de divulgação. |
 | Fila vazia ou automação pausada | Confirme grupo, modo, horário, autorização, grupo selecionado e elegibilidade. Veja **Atividade automática** e o motivo de cada bloqueio. |
