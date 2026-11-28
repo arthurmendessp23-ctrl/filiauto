@@ -411,17 +411,29 @@ class Advice:
                 if cache_enabled:batch.set(cache_refs[identifier],{'value':value,'expiresAt':now()+timedelta(days=1)})
                 decisions[identifier]=value
             if cache_enabled:batch.commit()
-            stats['status']='concluído'
+            stats.update(status='concluído',outcome='accepted')
         except Limited as error:
             stats['status']=str(error)
+            stats['outcome']='rate' if error.retry else 'invalid_output'
             if error.retry:cooldown.set({'until':now()+timedelta(seconds=error.retry)})
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
             stats['status']='Provedor indisponível ou resposta incompatível.'
+            stats['outcome']=('timeout' if isinstance(error,httpx.TimeoutException) else
+                'http' if isinstance(error,httpx.HTTPStatusError) else
+                'unavailable' if isinstance(error,httpx.HTTPError) else 'invalid_output')
+            if isinstance(error,httpx.HTTPStatusError):stats['provider_code']=error.response.status_code
             cooldown.set({'until':now()+timedelta(seconds=30)})
         finally:
             release(self.db.transaction())
             measure(stats['status'],tokens)
         return decisions,{**stats,'elapsed_ms':round((time.monotonic()-start)*1000)}
+
+
+def advice_evidence(config,stats,task):
+    return {'provider':config.provider,'model':config.model,'task':task,
+            'outcome':stats.get('outcome') or ('cache' if stats.get('cached') else 'budget_or_policy'),
+            'calls':stats.get('calls',0),'cache_hits':stats.get('cached',0),
+            **{k:stats[k] for k in ('input_tokens','output_tokens','elapsed_ms','provider_code') if stats.get(k) is not None}}
 
 
 def automation_hints(platform, uid, tid, rows, histories, context, niche, trace):
@@ -446,11 +458,16 @@ def automation_hints(platform, uid, tid, rows, histories, context, niche, trace)
         if assessment['status']=='incompatível' or (config.mode=='econômico' and assessment['status']!='inconclusivo'):
             continue
         items.append((identifier,payload(item,assessment)))
+    if not items:
+        record(platform.db,'scout_ai',**trace,reason='ai_no_candidates',task='selection',outcome='not_requested')
+        return {}
     def active():
         current=ref.get().to_dict() or {}
         return current.get('revision')==settings['revision'] and platform.features(tid)['features'].get('ai',False)
     result,stats=Advice(platform.db,ref,config,secret,settings['revision']).run(
-        items,authorized=config.allow_paid and platform.profile.name=='development',active=active,niche_guide=guidance(niche),budget_usd=settings.get('budget_usd'),limits=platform.features(tid)['limits'])
+        items,authorized=config.allow_paid and platform.profile.name=='development',active=active,niche_guide=guidance(niche),
+        progress=lambda *_:record(platform.db,'ai_requested',**trace,provider=config.provider,model=config.model,task='selection'),
+        budget_usd=settings.get('budget_usd'),limits=platform.features(tid)['limits'])
     reserve=settings.get('reserve')
     fallback=False
     if not result and items and reserve:
@@ -459,13 +476,18 @@ def automation_hints(platform, uid, tid, rows, histories, context, niche, trace)
             backup=AdvisorConfig(**saved['config'])
             if free_model(backup.provider,backup.model) or (backup.allow_paid and settings.get('strategy') in {'balanced','quality'} and settings.get('budget_usd') is not None):
                 other=platform.vault.decrypt(tid+':ai-center:'+reserve,saved['encrypted']) if saved.get('encrypted') else ''
-                result,_=Advice(platform.db,ref,backup,other,saved['revision']).run(
+                if stats.get('calls'):
+                    record(platform.db,'scout_ai',**trace,reason='ai_fallback',**advice_evidence(config,stats,'selection'))
+                result,stats=Advice(platform.db,ref,backup,other,saved['revision']).run(
                     items,authorized=backup.allow_paid and platform.profile.name=='development',
                     active=lambda:active() and ref.collection('providers').document(reserve).get().get('revision')==saved['revision'],
+                    progress=lambda *_:record(platform.db,'ai_requested',**trace,provider=backup.provider,model=backup.model,task='selection'),
                     niche_guide=guidance(niche),budget_usd=settings.get('budget_usd'),limits=platform.features(tid)['limits'])
+                config=backup
                 fallback=bool(result)
     record(platform.db,'scout_ai',**trace,eligible=len(result),found=len(items),
-           reason='ai_reserve' if fallback else 'ai_completed' if result else 'ai_fallback')
+           reason='ai_reserve' if fallback else 'ai_cache' if result and not stats.get('calls') else 'ai_completed' if result else 'ai_fallback',
+           **advice_evidence(config,stats,'selection'))
     return hints(result)
 
 

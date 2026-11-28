@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {api,errorMessage,type Workspace} from './api'
-import {Icon} from './ui'
+import {Icon,PageHeading} from './ui'
 import {WhatsAppText} from './message_preferences'
 import './ai_center.css'
 
@@ -17,7 +17,8 @@ type Analysis=Catalogue&{groups:{name:string;active:boolean;timezone:string;inte
  facts:{structured?:boolean;input_price?:number;output_price?:number;rates?:Record<string,number>;source?:string;rate_source?:string;
  observed?:Record<string,number>;context?:number;output?:number;verified?:string;observed_at?:string;capability_source?:string;retry_at?:string};
  recommended:Choice|null;alternatives:Choice[];selected_available:boolean;checked:string}
-type Preview={mode:string;message:string;reason?:string;provider_called?:boolean}
+type Preview={mode:string;message:string;reason?:string;provider_called?:boolean;
+ evidence?:{provider:string;model:string;input_tokens?:number;output_tokens?:number;elapsed_ms?:number;provider_code?:number}}
 type Styles={style:string|null;revision:number;recommended:string;options:{id:string;name:string;description:string;example:string}[]}
 const styleIcons:Record<string,string>={natural:'ai',direct:'automations',interest:'scout',minimal:'offers',spontaneous:'whatsapp'}
 const tiers:Record<string,string>={free:'Gratuito',paid:'Pago',quota:'Gratuito com cota / pago conforme a conta',local:'Local',unknown:'Preço a confirmar'}
@@ -117,11 +118,9 @@ export function AICenter({workspace,canUseAI}:{workspace:Workspace;canUseAI:bool
    result.models.length?'API respondeu. Escolha um dos '+result.models.length+' modelos.':'API respondeu sem listar modelos.')
  }
  return <div className="ai-studio" aria-busy={busy}>
-  <header className="ai-page-header">
-   <span className="ai-page-icon"><Icon name="ai" size={34}/></span>
-   <div><h1>Inteligência artificial</h1><p>Escolha a IA e defina como usá-la no seu Filiauto.</p></div>
+  <PageHeading icon="ai" title="Inteligência artificial" description="Escolha a IA e defina como usá-la no seu Filiauto.">
    <button className="ai-outline" onClick={()=>help.current?.showModal()}><Icon name="help" size={21}/> Como funciona?</button>
-  </header>
+  </PageHeading>
   <dialog ref={help} className="ai-help" aria-labelledby="ai-help-title">
    <h2 id="ai-help-title">Como funciona?</h2>
    <p>Escolha o provedor, informe sua chave e use <strong>Testar IA</strong> para consultar o catálogo e conferir o modelo.</p>
@@ -275,7 +274,14 @@ export function AICenter({workspace,canUseAI}:{workspace:Workspace;canUseAI:bool
      <small>Foto ilustrativa · Link de exemplo</small>
     </div>
     {preview?.mode==='deterministic'&&<p className="ai-hint">{preview.reason}</p>}
-    {preview?.provider_called&&<p className="ai-hint">O teste chamou o provedor e pode ter consumido tokens.</p>}
+    {preview?.provider_called&&<p className="ai-hint">
+     {preview.evidence?.provider?.toUpperCase()} {preview.evidence?.model}
+     {preview.evidence?.input_tokens!=null&&preview.evidence?.output_tokens!=null
+      ?' · '+(preview.evidence.input_tokens+preview.evidence.output_tokens)+' tokens informados pelo provedor'
+      :' · O teste chamou o provedor e pode ter consumido tokens.'}
+     {preview.evidence?.elapsed_ms!=null?' · '+preview.evidence.elapsed_ms+' ms':''}
+     {preview.evidence?.provider_code?' · HTTP '+preview.evidence.provider_code:''}
+    </p>}
    </section>
   </div>
  </div>

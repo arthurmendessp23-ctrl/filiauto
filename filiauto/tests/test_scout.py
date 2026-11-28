@@ -188,6 +188,12 @@ class ScoutTest(unittest.TestCase):
         self.assertTrue(result['has_next'])
         with patch('server.shopee.httpx.Client',side_effect=lambda **kw:real_client(transport=httpx.MockTransport(lambda req:httpx.Response(429,text='sensitive body')),**kw)):
             with self.assertRaisesRegex(shopee.RequestWait,'HTTP 429'):shopee.search('',1,{'app_id':'simulated','secret':'simulated'})
+        payload={'errors':[{'message':'System Error','extensions':{'code':10000,'message':'private provider details'}}]}
+        with patch('server.shopee.httpx.Client',side_effect=lambda **kw:real_client(transport=httpx.MockTransport(lambda req:httpx.Response(200,json=payload)),**kw)):
+            with self.assertRaises(shopee.CatalogueError) as failure:
+                shopee.search('panela cozinha',1,{'app_id':'simulated','secret':'simulated'})
+            self.assertEqual((failure.exception.code,failure.exception.provider_category),(10000,'system_error'))
+            self.assertNotIn('private provider details',str(failure.exception))
 
     def test_manual_ignores_legacy_usage_and_labels_cached_results(self):
         from server.product_policy import seed

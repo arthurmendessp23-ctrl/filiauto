@@ -118,12 +118,15 @@ class MessagePreferences:
         body,style=self.resolve(tid,tx,group=group,legacy_body=legacy_body)
         if style:
             copy=styled_copy[1] if styled_copy and styled_copy[0]==style else None
-            return message_styles.render(style,offer,copy)
+            message,name=message_styles.render(style,offer,copy)
+            return message,name,bool(copy)
         named={**offer,'name':message_name} if message_name else offer
         if body:
-            try:return render_message(body,named),named['name']
+            try:
+                message=render_message(body,named)
+                return message,named['name'],bool(message_name and message_name in message)
             except ValueError:pass  # Oversized legacy models must not stall offer creation.
-        return promotional_message(named),named['name']
+        return promotional_message(named),named['name'],bool(message_name)
 
     def render(self,tid,offer,tx=None,*,group='',legacy_body=None):
         return self.format(tid,offer,tx,group=group,legacy_body=legacy_body)[0]

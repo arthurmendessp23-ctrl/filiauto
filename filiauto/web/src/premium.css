@@ -1,0 +1,94 @@
+:root {
+  --premium-bg:#0c0b13;
+  --premium-text:#f6f4fa;
+  --premium-muted:#cbc5d5;
+  --premium-line:#383044;
+  --premium-line-focus:#a77aee;
+  --premium-accent:#dab6ff;
+  --premium-surface:linear-gradient(147deg,#191723,#12111c);
+  --premium-light:radial-gradient(ellipse at top right,#742ab447,transparent 56%);
+  --premium-action:linear-gradient(110deg,#7129d2,#833bce);
+  --premium-shadow:0 18px 55px #05030a55,inset 0 1px #ffffff09;
+  --premium-glow:0 6px 23px #752fc54d,inset 0 1px #ffffff26;
+  --premium-radius:18px;
+  --premium-gap:clamp(14px,2.3vw,26px);
+  --premium-font:Inter,system-ui,sans-serif;
+  --premium-title:clamp(1.9rem,4vw,3rem);
+}
+.premium-heading {
+  display:flex;align-items:center;gap:clamp(12px,2vw,18px);margin-bottom:var(--premium-gap);
+  min-width:0;color:var(--premium-text);
+}
+.ai-studio .premium-heading { margin-bottom:0;padding:8px 2px; }
+.premium-heading h1 {margin:0;font-size:var(--premium-title);letter-spacing:-.05em;line-height:1.06;text-wrap:balance}
+.premium-heading p {margin:7px 0 0;color:var(--premium-muted);font-size:clamp(.875rem,1.4vw,1.05rem)}
+.premium-heading-icon {
+  display:grid;place-items:center;flex:none;
+  width:clamp(47px,6vw,70px);aspect-ratio:1;border:1px solid #7544a4;
+  border-radius:var(--premium-radius);color:#d298ff;background:linear-gradient(145deg,#382053,#231832);
+  box-shadow:inset 0 0 17px #8d4bdf36,0 8px 25px #351e5154;
+}
+.premium-heading-actions {margin-inline-start:auto; flex:none}
+.premium-heading-actions:empty {display:none}
+.premium-section-title {display:flex;align-items:center;gap:12px;margin-block-end:16px}
+.premium-section-title h2 {margin:0}
+.premium-section-title span {display:grid;place-items:center;width:38px;height:38px;border-radius:10px;border:1px solid #7544a4;background:#382053;color:var(--premium-accent)}
+#root :is(.app-shell,.admin-experience,.account-experience,.welcome-screen) {
+  color:var(--premium-text);font-family:var(--premium-font);
+}
+#root :is(.app-shell .main-shell,.admin-experience,.account-experience,.welcome-screen) {
+  background:var(--premium-light),var(--premium-bg);
+}
+#root :is(.app-shell,.admin-experience,.account-experience) .content {
+  max-width:1440px;padding-inline:clamp(12px,3.5vw,46px);
+}
+#root :is(.app-shell,.admin-experience,.account-experience,.welcome-screen) :is(.panel,.welcome-shell) {
+  background:var(--premium-surface);border-color:var(--premium-line);border-radius:var(--premium-radius);box-shadow:var(--premium-shadow);
+}
+#root :is(.app-shell,.admin-experience,.account-experience,.welcome-screen,.landing-premium) :is(.primary,.ai-save):enabled,
+#root .landing-premium a.primary {
+  background:var(--premium-action);color:#fff;border-color:#ac69f4;box-shadow:var(--premium-glow);
+}
+#root :is(.app-shell,.admin-experience,.account-experience,.welcome-screen) :is(input:not([type=checkbox],[type=radio],[type=color]),select,textarea) {
+  background:#201e2c;color:var(--premium-text);border:1px solid #454050;border-radius:10px;
+}
+#root :is(.app-shell,.admin-experience,.account-experience,.welcome-screen) :is(a,button,select,input,textarea,summary):focus-visible {
+  outline:2px solid #d6a9ff;outline-offset:3px;
+}
+#root :is(.app-shell,.admin-experience,.account-experience) :is(.panel a:not([class]),.text-button) {color:var(--premium-accent)}
+#root :is(.app-shell,.admin-experience,.account-experience) :is(.secondary,dialog,.navigation-card) {border-color:#504267}
+#root :is(.app-shell,.admin-experience,.account-experience) dialog {background:var(--premium-surface);color:var(--premium-text);border-radius:var(--premium-radius)}
+#root .app-shell .automations-center {max-width:1120px;gap:var(--premium-gap)}
+#root .app-shell .automation-card-header h2 {font-size:clamp(1.05rem,1.8vw,1.35rem)}
+#root .app-shell .automation-facts {font-size:.94rem}
+#root .app-shell .reference-scout form {display:grid;gap:12px}
+#root .app-shell .scout-product {padding:clamp(12px,2vw,22px);min-width:0}
+#root .v2-access :is(.intro,.form-panel),#root .landing-premium .pricing-card {
+  border-color:var(--premium-line);border-radius:var(--premium-radius);box-shadow:var(--premium-shadow);
+}
+#root .v2-access .form-panel {background:var(--premium-surface);padding:var(--premium-gap)}
+#root .v2-access .primary:enabled {background:var(--premium-action);box-shadow:var(--premium-glow)}
+#root .landing-premium .landing-cta {background:var(--premium-action);box-shadow:var(--premium-glow);color:#fff}
+#root .v2-access :is(input:not([type=checkbox]),button,a):focus-visible {outline:2px solid var(--premium-accent);outline-offset:3px}
+#root .app-shell .sidebar {background:linear-gradient(160deg,#16111f,#0d0b14);border-color:var(--premium-line)}
+#root .app-shell .sidebar :is(a,button)[aria-current=page] {border-color:var(--premium-line-focus);box-shadow:inset 0 0 24px #752fc537}
+#root :is(.app-shell,.admin-experience,.account-experience) :is(.empty-state,.v2-empty,.callout) {
+  border:1px solid var(--premium-line);border-radius:var(--premium-radius);background:linear-gradient(135deg,#241a35,#171321);
+}
+#root :is(.app-shell,.admin-experience,.account-experience) table :is(th,td) {padding-block:12px;border-color:var(--premium-line)}
+#root :is(.app-shell,.admin-experience,.account-experience) table th {color:var(--premium-muted)}
+#root .app-shell .content :is(.secondary,.primary,.scout-product,.automation-card,.navigation-card),
+#root .app-shell .sidebar :is(button,a) {transition:background-color .18s,border-color .18s,box-shadow .18s}
+@media(hover:hover){
+  #root .app-shell :is(.primary,.secondary,.automation-card,.scout-product):not(:disabled):hover {border-color:var(--premium-line-focus)}
+  #root .app-shell .primary:not(:disabled):hover {box-shadow:0 8px 28px #752fc580}
+}
+@media(max-width:620px){
+  .premium-heading {flex-wrap:wrap}
+  .premium-heading > div:not(.premium-heading-actions) {flex:1;min-width:0}
+  .premium-heading-actions {margin-inline-start:0}
+}
+@media(prefers-reduced-motion:reduce){
+  #root .app-shell .content :is(.secondary,.primary,.scout-product,.automation-card,.navigation-card),
+  #root .app-shell .sidebar :is(button,a) {transition:none}
+}

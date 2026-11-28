@@ -2,12 +2,16 @@ import {useEffect,useState} from 'react'
 import {api,errorMessage,money,type Offer} from './api'
 import {GroupAvatar,useGroupIdentity} from './groups_simple'
 import {predictedTime,type Schedule} from './queue_forecast'
-import {Icon,ProductPhoto} from './ui'
+import {Icon,PageHeading,ProductPhoto} from './ui'
 import './smartflow.css'
 
 type Group={id:string;name:string;active:boolean}
 type Activity={found:number;matched:number|null;eligible:number;prepared:number|null;queued:number;sent:number;simulated:number;
- last_at:string|null;last_sent:string|null;next_search:string|null;phase:string;last:Record<string,number>;reasons:Record<string,number>}
+ last_at:string|null;last_sent:string|null;last_search?:string;next_search:string|null;phase:string;
+ coverage?:Coverage;catalogue_error?:{kind:string;code?:number;category?:string};
+ integration_capacity?:{status:string;slots:number;retry_at?:string};
+ last:Record<string,number>;reasons:Record<string,number>}
+export type Coverage={ready:number;minutes:number;minimum_minutes:number;target_minutes:number;critical_minutes:number;average_refill_seconds:number|null;next_publication:string|null}
 type Worker={status:string;heartbeat:string|null}
 type Health={backend:string;database:string;scout:Worker;dispatch:Worker;shopee?:string;whatsapp?:string;pending?:number;overdue?:number}
 type Event={id:string;code:string;level:string;at:string;message:string;offer?:string;job?:string;automation?:string;correlation?:string;
@@ -34,6 +38,8 @@ const labels:Record<string,string>={
  candidate_invalid:'Dados do candidato inválidos',waiting_transport:'Aguardando tentativa anterior',
  no_slot:'Sem horário antes do vencimento',price_verification:'Aguardando confirmação de preço',
  plan_quota:'Limite do plano atingido',error:'Falha registrada',unknown:'Resultado incerto',
+ ai_completed:'IA aplicada',ai_reserve:'IA alternativa aplicada',ai_cache:'Resultado da IA reutilizado',
+ ai_native:'Motor nativo · sem IA',ai_fallback:'Motor nativo após tentativa de IA',ai_no_candidates:'Nenhum candidato precisou de IA',
 }
 const known=(value?:string)=>value?labels[value]||value.replaceAll('_',' '):'Sem informação'
 const date=(value?:string|null)=>value?new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'—'
@@ -42,7 +48,26 @@ const counts:Record<string,string>={found:'Encontrados',matched:'Compatíveis',e
  prepared:'Preparados',queued:'Na fila nesta rodada',duplicates:'Duplicados',rejected:'Rejeitados',errors:'Falhas'}
 const stages=new Set(['scout_started','scout_response','scout_finished','scout_wait','candidate_review','candidate_rejected',
  'candidate_prepared','candidate_enqueue_failed','offer_photo_failure','offer_photo_ready','queued','timing','waiting_connection',
- 'reserved','dispatch_requested','simulated','sent','rejected','uncertain','recovered','database_error','access_denied','offer_media_unconfirmed'])
+ 'reserved','dispatch_requested','simulated','sent','rejected','uncertain','recovered','database_error','access_denied','offer_media_unconfirmed',
+ 'scout_ai','ai_requested','message_ai'])
+
+export function CoverageIndicator({coverage,phase}:{coverage:Coverage;phase?:string}){
+ const searching=['searching','analyzing','preparing'].includes(phase||'')
+ const state=coverage.minutes<=coverage.critical_minutes?'critical':coverage.minutes<=coverage.minimum_minutes?'attention':'normal'
+ return <div className="queue-coverage" data-coverage={state}>
+  <div className="section-heading"><strong>{coverage.ready} {coverage.ready===1?'oferta pronta':'ofertas prontas'}</strong>
+   <span>{coverage.minutes} min de cobertura estimada</span></div>
+  <progress value={Math.min(coverage.minutes,coverage.target_minutes)} max={coverage.target_minutes} aria-label="Cobertura da fila"/>
+  <small>Atenção em {coverage.minimum_minutes} min · Meta de {coverage.target_minutes} min</small>
+  {searching&&<p>Buscando novas ofertas para manter sua fila abastecida.</p>}
+  {phase==='empty'&&<p>A última rodada terminou sem novas ofertas aptas.</p>}
+ </div>
+}
+
+const blocked=new Set(['error','catalogue_error','plan_quota','run_quota','shopee_rate','disconnected'])
+const aiOutcomes:Record<string,string>={budget_or_policy:'Guardas de orçamento, acesso ou frequência',
+ invalid_output:'Resposta recusada na validação',rate:'Provedor limitou a consulta',
+ http:'Provedor devolveu erro',timeout:'Tempo de resposta expirado',unavailable:'Provedor indisponível'}
 
 function GroupName({root,group}:{root:string;group:Group}){
  const identity=useGroupIdentity(root,group.id)
@@ -106,21 +131,31 @@ export function SmartFlowGroup({root,group,compact=false}:{root:string;group:Gro
  const figures=[['Encontradas',revision?activity?.found:null],['Elegíveis',revision?activity?.eligible:null],['Preparadas',activity?.prepared],
   ['Pendentes',activity?.queued],['Aceitas pelo aparelho',activity?.sent]]
  return <div className={'smartflow '+(compact?'smartflow-compact':'panel')} aria-busy={busy}>
+  {!compact&&<PageHeading icon="automations" title="SmartFlow" description="Acompanhe cada etapa da sua operação."/>}
   <div className="section-heading"><GroupName root={root} group={group}/><div className="row-actions">
    {compact?<a className="secondary inline" href={address(did)}>Ver SmartFlow</a>:<button className="secondary" disabled={busy||reading} onClick={()=>setReload(n=>n+1)}>Atualizar</button>}
   </div></div>
   {notice&&<p className="feedback" role="status">{notice}</p>}
   {busy&&<p role="status">Consultando operação…</p>}
   <dl className="smartflow-counts">{figures.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value??'—'}</dd></div>)}</dl>
+  {activity?.coverage&&<CoverageIndicator coverage={activity.coverage} phase={activity.phase}/>}
   <div className="smartflow-status"><span>WhatsApp <strong>{known(health?.whatsapp)}</strong></span>
    <span>Último aceite <strong>{date(activity?.last_sent)}</strong></span><span>Próximo envio estimado <strong>{forecast||known(schedule?.status)}</strong></span></div>
   {!!issues.length&&<p className="smartflow-warning">{issues.join(' · ')}</p>}
+  {activity&&blocked.has(activity.phase)&&<p className="smartflow-warning">Não foi possível repor a fila: {known(activity.phase).toLowerCase()}
+   {activity.phase==='catalogue_error'&&activity.catalogue_error?.code?' · código '+activity.catalogue_error.code:''}
+   {activity.phase==='catalogue_error'&&activity.catalogue_error?.category==='system_error'?' · erro interno informado pela Shopee':''}.</p>}
   {!compact&&<>
    <section className="smartflow-section"><h2>Última rodada</h2>
     {revision?<><p>{date(revision)} · {known(activity.phase)} · Próxima pesquisa {date(activity.next_search)}</p>
      <dl className="smartflow-counts">{Object.entries({matched:activity.matched,eligible:activity.eligible,prepared:activity.prepared,...activity.last}).filter(([key])=>counts[key]).map(([key,value])=>
       <div key={key}><dt>{counts[key]}</dt><dd>{value??'—'}</dd></div>)}</dl>
      <p className="muted">Elegibilidade inicia a conferência. Fotos, dados comerciais e regras da fila ainda podem impedir a inclusão.</p>
+     <p className="muted">Última consulta ao catálogo {date(activity.last_search)}
+      {activity.coverage?.average_refill_seconds!=null?' · Tempo médio até repor '+activity.coverage.average_refill_seconds+' s':''}</p>
+     {activity.integration_capacity&&<p className="muted">{activity.integration_capacity.status==='available'
+      ?'Capacidade local de consulta disponível agora · '+activity.integration_capacity.slots
+      :known(activity.integration_capacity.status)+(activity.integration_capacity.retry_at?' até '+date(activity.integration_capacity.retry_at):'')}</p>}
      {Object.keys(activity.reasons).length>0&&<ul>{Object.entries(activity.reasons).map(([reason,value])=><li key={reason}>{reason} · {value}</li>)}</ul>}
     </>:<p>Nenhuma rodada registrada.</p>}
    </section>
@@ -148,6 +183,13 @@ export function SmartFlowGroup({root,group,compact=false}:{root:string;group:Gro
      <li data-level={event.level} key={event.id}><div><strong>{event.message}</strong><time dateTime={event.at}>{date(event.at)}</time></div>
       <small>{event.level==='success'?'Concluído':event.level==='error'?'Erro':event.code==='uncertain'?'Bloqueado':event.level==='warning'?'Aguardando / bloqueado':'Em andamento'}
        {typeof event.details.reason==='string'&&' · '+known(event.details.reason)}</small>
+      {event.details.task&&<p className="muted">{event.details.task==='copy'?'Mensagem':'Classificação'}
+       {event.details.provider?' · '+String(event.details.provider).toUpperCase():''}{event.details.model?' / '+event.details.model:''}
+       {typeof event.details.input_tokens==='number'&&typeof event.details.output_tokens==='number'?' · '+event.details.input_tokens+' + '+event.details.output_tokens+' tokens':''}
+       {typeof event.details.elapsed_ms==='number'?' · '+event.details.elapsed_ms+' ms':''}
+       {typeof event.details.cache_hits==='number'&&event.details.cache_hits>0?' · '+event.details.cache_hits+' em cache':''}
+       {aiOutcomes[String(event.details.outcome)]?' · '+aiOutcomes[String(event.details.outcome)]:''}
+       {typeof event.details.provider_code==='number'?' · HTTP '+event.details.provider_code:''}</p>}
       {Object.entries(counts).some(([key])=>typeof event.details[key]==='number')&&<small>
        {Object.entries(counts).filter(([key])=>typeof event.details[key]==='number').map(([key,label])=>label+' '+event.details[key]).join(' · ')}
       </small>}
@@ -164,10 +206,10 @@ export function SmartFlowGroup({root,group,compact=false}:{root:string;group:Gro
    <details className="smartflow-section"><summary>Diagnóstico da automação</summary>
     <dl className="smartflow-counts">
      {[['Backend',known(health?.backend)],['Banco',known(health?.database)],['Shopee',known(health?.shopee)],
-      ['Garimpo e preparação',known(health?.scout.status)],['Publicação',known(health?.dispatch.status)],
+      ['Garimpo e preparação',known(health?.scout?.status)],['Publicação',known(health?.dispatch?.status)],
       ['Agendamento',known(schedule?.status)],['Pendentes no grupo',health?.pending??'—'],['Atrasadas no grupo',health?.overdue??'—']].map(([label,value])=>
        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl><p>Últimos sinais do worker · Garimpo {date(health?.scout.heartbeat)} · Publicação {date(health?.dispatch.heartbeat)}.</p>
+    </dl><p>Últimos sinais do worker · Garimpo {date(health?.scout?.heartbeat)} · Publicação {date(health?.dispatch?.heartbeat)}.</p>
     <p>Simulações concluídas neste grupo · {activity?.simulated??'—'}</p>
     <a href={address(did,'logs')}>Ver logs operacionais</a>
    </details>

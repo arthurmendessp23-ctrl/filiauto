@@ -238,10 +238,16 @@ class AI:
         revision=state['revision']
         def active():
             return (ref.get().to_dict() or {}).get('revision')==revision and self.p.features(tid)['features'].get('ai',False)
-        return Advice(self.db,ref,config,secret,revision).run(items,authorized=config.allow_paid,
+        trace=options.pop('trace',None)
+        if trace:
+            from .operational_logs import record
+            options['progress']=lambda *_:record(self.db,'ai_requested',**trace,provider=config.provider,model=config.model,task='copy')
+        results,stats=Advice(self.db,ref,config,secret,revision).run(items,authorized=config.allow_paid,
             active=active,budget_usd=state.get('budget_usd'),limits=features['limits'],**options)
+        from .selection_ai import advice_evidence
+        return results,{**stats,'evidence':advice_evidence(config,stats,'copy')}
 
-    def automatic_title(self,uid,tid,offer):
+    def automatic_title(self,uid,tid,offer,*,trace=None,evidence=None):
         ref=self.db.collection('tenants').document(tid).collection('settings').document('offerAdvisor')
         state=ref.get().to_dict() or {}
         uses=state.get('uses',{})
@@ -249,23 +255,24 @@ class AI:
         name=offer['name']
         if len(name.split())<=7 and len(name)<=55:return None
         try:
-            results,_=self.central_advice(uid,tid,ref,state,[('title',name)],copy_tone='titulo_automatico',task='copy')
+            results,stats=self.central_advice(uid,tid,ref,state,[('title',name)],copy_tone='titulo_automatico',task='copy',trace=trace)
         except (ValueError,AccessDenied):
             return None
+        if evidence is not None:evidence.update(stats.get('evidence',{}))
         title=results.get('title',{}).get('headline','').strip()
         if not (title and 2<=len(title.split())<=8 and len(title)<len(name)
                 and re.fullmatch(r"[^\W\d_]+(?:[ -][^\W\d_]+)*",title)):
             return None
         return title,state['revision']
 
-    def styled_copy(self,uid,tid,offer,style,*,preview=False):
+    def styled_copy(self,uid,tid,offer,style,*,preview=False,trace=None):
         ref=self.db.collection('tenants').document(tid).collection('settings').document('offerAdvisor')
         state=ref.get().to_dict() or {}
         if not state.get('uses',{}).get('messages'):
             return None,state.get('revision'),{'status':'Uso em mensagens desativado.'}
         try:
             results,stats=self.central_advice(uid,tid,ref,state,[('style',offer['name'])],
-                copy_tone='estilo_'+style,task='sample' if preview else 'copy')
+                copy_tone='estilo_'+style,task='sample' if preview else 'copy',trace=trace)
         except (ValueError,AccessDenied):
             return None,state.get('revision'),{'status':'Modelo indisponível para esta operação.'}
         return results.get('style'),state.get('revision'),stats

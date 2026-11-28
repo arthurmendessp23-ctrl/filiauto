@@ -11,6 +11,8 @@
 
 ## Sobre o projeto
 
+O [guia de cobertura e SmartFlow](../docs/FILIAUTO_COBERTURA_SMARTFLOW.md) descreve a reposição preventiva, os estados da fila, as evidências de uso da IA e os componentes visuais compartilhados.
+
 O Filiauto é uma plataforma de automação para afiliados da Shopee. A operação reúne descoberta de produtos, mensagens promocionais, filas por grupo, divulgação autorizada e criação de artes. Cada cliente usa sua própria operação e suas próprias credenciais.
 
 ## Funcionalidades

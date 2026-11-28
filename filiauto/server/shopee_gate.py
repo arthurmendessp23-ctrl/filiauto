@@ -14,6 +14,23 @@ CONCURRENT = 2
 LEASE = timedelta(seconds=45)
 
 
+def capacity(state,instant):
+    leases={key:value for key,value in state.get('leases',{}).items() if value>instant}
+    starts=[at for at in state.get('starts',[]) if at>instant-WINDOW]
+    return leases,starts
+
+
+def availability(tenant,instant):
+    if not tenant.collection('connections').document('shopee').get().exists:
+        return {'status':'not_configured','slots':0}
+    state=tenant.collection('usage').document('shopee-traffic').get().to_dict() or {}
+    retry=state.get('retryAt')
+    if retry and retry>instant:return {'status':'shopee_rate','retry_at':retry,'slots':0}
+    leases,starts=capacity(state,instant)
+    slots=max(0,min(CONCURRENT-len(leases),BURST-len(starts)))
+    return {'status':'available' if slots else 'shopee_busy','slots':slots}
+
+
 @contextmanager
 def request_slot(platform, uid, tid, encrypted, *, reserve=None):
     tenant=platform.db.collection('tenants').document(tid)
@@ -30,8 +47,7 @@ def request_slot(platform, uid, tid, encrypted, *, reserve=None):
         instant=now()
         if state.get('retryAt',instant)>instant:
             raise RequestWait('shopee_rate',state['retryAt'],state.get('evidence'))
-        leases={key:value for key,value in state.get('leases',{}).items() if value>instant}
-        starts=[at for at in state.get('starts',[]) if at>instant-WINDOW]
+        leases,starts=capacity(state,instant)
         if len(leases)>=CONCURRENT or len(starts)>=BURST:
             raise RequestWait('shopee_busy',max(instant+timedelta(seconds=2),starts[0]+WINDOW if len(starts)>=BURST else instant))
         if reserve:reserve(tx)

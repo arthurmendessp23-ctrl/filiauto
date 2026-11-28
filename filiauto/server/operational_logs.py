@@ -32,6 +32,8 @@ EVENTS = {
     'offer_photo_ready': ('success', 'preparação', 'Fotografia validada e compatível com o transporte.'),
     'offer_photo_failure': ('warning', 'preparação', 'Imagem indisponível — publicação adiada.'),
     'offer_media_unconfirmed': ('warning', 'whatsapp', 'O WhatsApp não confirmou a publicação com mídia.'),
+    'message_ai': ('info', 'ia', 'Origem do texto da oferta registrada.'),
+    'ai_requested': ('info', 'ia', 'Análise solicitada ao modelo configurado.'),
     'queued': ('success', 'preparação', 'Oferta inserida na fila.'),
     'expedited': ('info', 'agendamento', 'Solicitação de envio antecipado registrada.'),
     'timing': ('warning', 'agendamento', 'Publicação adiada pelas regras de horário ou intervalo.'),
@@ -54,7 +56,8 @@ EVENTS = {
 IDS = {'operation', 'group', 'automation', 'offer', 'job', 'correlation', 'connection'}
 NUMBERS = {'found', 'matched', 'eligible', 'prepared', 'queued', 'duplicates', 'rejected', 'errors', 'interval', 'price_min',
            'diversity_score', 'price_samples', 'price_change_percent',
-           'price_max', 'commission_min', 'discount_min', 'page', 'provider_code', 'queue_delay_seconds'}
+           'price_max', 'commission_min', 'discount_min', 'page', 'provider_code', 'queue_delay_seconds',
+           'input_tokens','output_tokens','elapsed_ms','calls','cache_hits'}
 FLAGS = {'photo', 'affiliate_link', 'message_ready', 'simulated', 'permitted', 'connected'}
 DATES = {'due_at', 'confirmed_at', 'lease_until', 'next_search', 'server_time'}
 REASONS = {'no_group', 'lookup_failed', 'not_group', 'read_only', 'permission_unverified', 'different_group', 'disconnected', 'invalid_message',
@@ -63,7 +66,7 @@ REASONS = {'no_group', 'lookup_failed', 'not_group', 'read_only', 'permission_un
            'candidate_invalid', 'product_not_returned', 'lookup_provider', 'lookup_redirect', 'lookup_credentials',
            'searching', 'refilling', 'stocked', 'day_limit', 'publication_timing', 'unavailable', 'unknown',
            'connected', 'reconnecting', 'auth_failure', 'timeout', 'capacity', 'connecting', 'syncing', 'qr','pairing',
-           'ai_completed', 'ai_reserve', 'ai_fallback', 'ai_native','transport_unavailable','inventory_unavailable','channel_unavailable',
+           'ai_completed', 'ai_reserve', 'ai_fallback', 'ai_native','ai_cache','ai_no_candidates','transport_unavailable','inventory_unavailable','channel_unavailable',
            'photo_missing','photo_url_invalid','photo_expired','photo_temporary','photo_rate','photo_invalid',
            'photo_incompatible','photo_upload_failed','photo_storage_full','photo_recovery_exhausted','media_send_unconfirmed',
            'product_quality','product_repetition','product_niche','queue_rejected','product_unconfirmed'}
@@ -80,6 +83,11 @@ def record(db, code, *, tx=None, **data):
               (key in NUMBERS and type(value) in (int, float) and -1e9 <= value <= 1e9) or
               (key in DATES and isinstance(value, datetime) and value.utcoffset() is not None) or
               (key == 'reason' and isinstance(value, str) and value in REASONS) or
+              (key=='provider' and value in ('groq','openai','gemini','anthropic','mistral','deepseek','openrouter','ollama','xai','compatible')) or
+              (key=='model' and isinstance(value,str) and re.fullmatch(r'[a-zA-Z0-9_./:-]{1,100}',value)
+               and not value.startswith(('sk-','gsk_','AIza','ghp_','eyJ'))) or
+              (key=='task' and value in ('copy','selection')) or
+              (key=='outcome' and value in ('accepted','cache','not_requested','budget_or_policy','http','invalid_output','rate','timeout','unavailable','stale')) or
               (key == 'timezone' and isinstance(value, str) and re.fullmatch(r'[A-Za-z_+0-9/-]{1,64}',value)) or
               (key in {'start','end'} and isinstance(value, str) and re.fullmatch(r'\d\d:\d\d',value)) or
               (key=='niche' and isinstance(value,str) and value in {'cozinha','tecnologia','beleza','moda','pets','variedades','personalizado'})):

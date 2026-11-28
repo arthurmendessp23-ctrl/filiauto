@@ -1,7 +1,7 @@
 import {AICenter} from './ai_center'
 import {SettingsSimple} from './settings_simple'
 import {Dashboard2} from './dashboard_simple'
-import {Brand} from './ui'
+import {Brand,PageHeading} from './ui'
 import {useEffect, useState, useRef, lazy, Suspense} from 'react'
 
 import {Access} from './access'
@@ -41,6 +41,20 @@ const sections: Record<string, string> = {
   ai: 'Inteligência artificial', home: 'Visão geral', offers: 'Ofertas manuais', composer: 'Nova oferta', integrations: 'Integrações',
   brand: 'Minha marca', team: 'Minha equipe', security: 'Segurança', admin: 'Administração',
   storage:'Arquivos e limites',scout:'Garimpo',destinations:'Meus grupos',distribution:'Fila de publicação',private_bot:'Atendimento privado e whitelist',automations:'Automações',calendar:'Calendário',templates:'Modelos de arte e mensagem',
+}
+const sectionHeadings:Record<string,[string,string]>={
+ home:['home','Veja o desempenho e a atividade da sua operação.'],
+ offers:['offers','Prepare e organize suas publicações.'],
+ scout:['scout','Encontre oportunidades para seus grupos.'],
+ automations:['automations','Seus grupos funcionando do seu jeito.'],
+ studio:['studio','Transforme produtos em artes que chamam atenção.'],
+ results:['results','Entenda o desempenho das suas divulgações.'],
+ destinations:['destinations','Gerencie seus destinos e as regras de publicação.'],
+ distribution:['automations','Confira a ordem e a previsão das próximas ofertas.'],
+ integrations:['integrations','Gerencie as contas conectadas à sua operação.'],
+ brand:['settings','Ajuste a marca, o modelo de mensagem e a segurança.'],
+ security:['lock','Gerencie o acesso e as sessões da sua conta.'],
+ support:['help','Aprenda a usar o Filiauto e encontre suporte.'],
 }
 function currentSection(){
   const params=new URLSearchParams(location.search)
@@ -150,14 +164,14 @@ export default function Application() {
   navigation.push('preferences')
   const areas=areasFor(navigation,canWrite)
   if(location.pathname==='/admin'&&loading)return <main className="loading" role="status">Carregando administração…</main>
-  if(location.pathname==='/admin')return <div className="admin-experience"><header className="simple-header"><Brand admin/><div className="row-actions"><a href="/app">Painel do cliente</a><button className="secondary" onClick={logout}>Sair</button></div></header><main className="content">{!account?<Access registrationOpen={false} onLogin={refresh}/>:!platform.owner?<section className="panel"><h1>Acesso exclusivo da administração</h1><p>Sua conta não possui permissão global.</p><a href="/app">Voltar à operação</a></section>:platform.mfa_required?<Security status={platform} refresh={refresh}/>:<Admin/>}</main></div>
+  if(location.pathname==='/admin')return <div className="admin-experience"><header className="simple-header"><Brand admin/><div className="row-actions"><a href="/app">Painel do cliente</a><button className="secondary" onClick={logout}>Sair</button></div></header><main className="content">{!account?<Access registrationOpen={false} onLogin={refresh}/>:!platform.owner?<section className="panel"><h1>Acesso exclusivo da administração</h1><p>Sua conta não possui permissão global.</p><a href="/app">Voltar à operação</a></section>:platform.mfa_required?<Security status={platform} refresh={refresh}/>:<><PageHeading icon="lock" title="Administração" description="Gerencie operações, planos e acesso à plataforma."/><Admin/></>}</main></div>
   if (demo) return <><header className="simple-header"><a className="brand" href="/">Filiauto</a><a href="/">Entrar</a></header>
     <main className="demo-page"><p className="eyebrow">DEMONSTRAÇÃO · DADOS ILUSTRATIVOS</p><h1>Sua operação, organizada.</h1>
       <p>O Filiauto reúne rascunhos, imagens e configurações da sua vitrine.</p><a className="primary inline" href="/">Criar minha conta de teste</a></main></>
   if (loading) return <main className="loading" role="status">Carregando sua operação…</main>
   if (!account) return <><header className="simple-header"><a className="brand" href="/">Filiauto</a><a href={'/cadastro'+(invite?'?invite='+encodeURIComponent(invite):'')}>Conhecer planos e criar conta</a></header>
     {error && <p className="error page-notice" role="alert">{error}</p>}<Access registrationOpen={false} onLogin={refresh}/></>
-  if(section==='billing'&&workspace?.role==='owner')return <div className="account-experience"><header className="simple-header"><a className="brand" href="/">Filiauto / Minha conta</a>{account.workspaces.length>1&&<select aria-label="Operação ativa" value={workspace.tenant_id} onChange={e=>{setSelected(e.target.value);setSection('home')}}>{account.workspaces.map(w=><option value={w.tenant_id} key={w.tenant_id}>{w.display_name}</option>)}</select>}<div className="row-actions"><a href="/app">Painel operacional</a><a href="/app?area=support">Suporte</a><button className="secondary" onClick={logout}>Sair</button></div></header><main className="content"><nav className="context-tabs" aria-label="Minha conta"><a href="/conta/assinatura">Plano, limites e faturas</a><a href="/conta/cancelar">Cancelamento</a><a href="/conta/recuperar">Regularizar assinatura</a><a href="/app?area=security">Dados e segurança</a></nav><BillingPanel key={workspace.tenant_id} workspace={workspace} onContinue={async()=>{const entry=await api<{financial_access:boolean}>(root+'/acquisition');if(!entry.financial_access)throw new ApiError(400,'Confirme seu teste ou pagamento no backend antes de continuar.');location.assign('/app')}}/></main></div>
+  if(section==='billing'&&workspace?.role==='owner')return <div className="account-experience"><header className="simple-header"><a className="brand" href="/">Filiauto / Minha conta</a>{account.workspaces.length>1&&<select aria-label="Operação ativa" value={workspace.tenant_id} onChange={e=>{setSelected(e.target.value);setSection('home')}}>{account.workspaces.map(w=><option value={w.tenant_id} key={w.tenant_id}>{w.display_name}</option>)}</select>}<div className="row-actions"><a href="/app">Painel operacional</a><a href="/app?area=support">Suporte</a><button className="secondary" onClick={logout}>Sair</button></div></header><main className="content"><PageHeading icon="settings" title="Minha conta" description="Acompanhe sua assinatura e gerencie seu acesso."/><nav className="context-tabs" aria-label="Minha conta"><a href="/conta/assinatura">Plano, limites e faturas</a><a href="/conta/cancelar">Cancelamento</a><a href="/conta/recuperar">Regularizar assinatura</a><a href="/app?area=security">Dados e segurança</a></nav><BillingPanel key={workspace.tenant_id} workspace={workspace} onContinue={async()=>{const entry=await api<{financial_access:boolean}>(root+'/acquisition');if(!entry.financial_access)throw new ApiError(400,'Confirme seu teste ou pagamento no backend antes de continuar.');location.assign('/app')}}/></main></div>
   const firstHome=location.pathname==='/app'&&section==='home'&&workspace?.role==='owner'&&!invite
   if(firstHome&&(checkedAcquisition!==root||(financialAccess&&welcome?.root!==root)))return <main className="loading" role="status">Carregando sua operação…</main>
   if(workspace?.role==='owner'&&welcomeState&&(editWelcome||(firstHome&&financialAccess&&welcomeState.eligible&&['new','in_progress'].includes(welcomeState.status))))return <Welcome
@@ -182,10 +196,10 @@ export default function Application() {
             catch (e) {setError(errorMessage(e))}
           }}>Aceitar convite</button></div>}
         {error && <p role="alert" className="error page-notice">{error}</p>}
-        {section!=='ai'&&<div className="page-heading"><div><p className="eyebrow">{section === 'admin' ? 'CONTROLE DA PLATAFORMA' : workspace?.display_name || 'FILIAUTO'}</p>
-          <h1>{section === 'home' ? 'Visão geral' : sections[section]}</h1>
-          <p className="muted">{section === 'home' ? 'Desempenho da sua operação de afiliados.' : ''}</p></div>
-          {workspace && section==='home' && canWrite && <button className="primary" onClick={() => navigate('composer')}>+ Nova oferta</button>}</div>}
+        {section!=='ai'&&!(section==='automations'&&new URLSearchParams(location.search).get('view')==='smartflow'&&new URLSearchParams(location.search).has('group'))&&<PageHeading icon={sectionHeadings[section]?.[0]||'grid'}
+          title={section==='brand'?'Configurações':sections[section]||'Sua operação'} description={sectionHeadings[section]?.[1]}>
+          {workspace && section==='home' && canWrite && <button className="primary" onClick={() => navigate('composer')}>+ Nova oferta</button>}
+        </PageHeading>}
         {section==='ai'&&(workspace?.role==='owner'&&policy?.offers?<AICenter key={workspace.tenant_id} workspace={workspace} canUseAI={Boolean(policy.ai)}/>:<section className="panel"><h1>Inteligência artificial</h1><p>{policy?'Recurso indisponível nesta operação.':'Carregando permissões…'}</p></section>)}
         {section === 'security' && <><p className="muted">Sua conta: {account.email}</p><Security key={workspace?.tenant_id} workspace={workspace} status={platform} refresh={() => refresh().catch(e => setError(errorMessage(e)))}/></>}
         {section === 'admin' && <section className="panel"><h2>Administração global</h2><p>Clientes, planos e configurações da plataforma ficam em um ambiente próprio.</p><a className="primary inline" href="/admin">Abrir administração</a></section>}

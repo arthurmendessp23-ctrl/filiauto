@@ -23,3 +23,12 @@
 .smartflow-timeline li[data-level=warning]::before { background: #ffd084; }
 .smartflow-timeline li > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; }
 .smartflow-timeline time, .smartflow-timeline small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.queue-coverage {
+ display:grid;gap:8px;padding:clamp(12px,2vw,20px);margin-block:12px;border:1px solid #564172;
+ border-radius:14px;background:linear-gradient(117deg,#2a1e3b,#191422);min-width:0;
+}
+.queue-coverage .section-heading {margin:0;flex-wrap:wrap;gap:6px}
+.queue-coverage .section-heading span,.queue-coverage small {color:var(--premium-muted);font-size:.85rem}
+.queue-coverage progress {width:100%;height:9px;accent-color:#b580ff}
+.queue-coverage[data-coverage=critical] progress {accent-color:#ffc672}
+.queue-coverage p,.smartflow-timeline li>p {margin:0}

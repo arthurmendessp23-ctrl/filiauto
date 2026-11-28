@@ -9,7 +9,7 @@ from uuid import uuid4
 from google.cloud import firestore
 
 from server import models, shopee
-from server.automations import Automations
+from server.automations import Automations,queue_coverage
 from server.billing import Billing
 from server.distribution import Distribution
 from server.groups import GroupInput, Groups, OperationInput
@@ -21,6 +21,27 @@ from server.scout import candidate
 from server.scout_niches import terms
 from tests.test_definitive import DefinitiveTest as Harness
 from tests.test_scout import node
+
+
+class QueueCoverageTest(TestCase):
+    def test_thresholds_use_interval_and_preparation_time(self):
+        instant=now()
+        destination={'interval_minutes':10,'timezone':'America/Sao_Paulo','operationMode':'automated'}
+        snapshot={'price_cents':1990,'url':'https://example.test/offer','photo_asset':'fixture','source':'shopee'}
+        jobs=[{'id':str(i),'state':'pending','workflow':'automated','dueAt':instant,'createdAt':instant,
+               'expiresAt':instant+timedelta(hours=2),'message':'Mensagem pronta','snapshot':snapshot} for i in range(5)]
+        jobs.extend([
+            {**jobs[0],'id':'expired','expiresAt':instant},
+            {**jobs[0],'id':'no-photo','snapshot':{**snapshot,'photo_asset':None}},
+            {**jobs[0],'id':'recovering-photo','blocked':'photo_unavailable'},
+            {**jobs[0],'id':'unknown','dispatchAttemptedAt':instant},
+        ])
+        result=queue_coverage(jobs,destination,instant,instant,None)
+        self.assertEqual((result['ready'],result['minutes'],result['minimum_minutes'],result['target_minutes']),(5,50,60,120))
+        self.assertEqual(result['next_publication'],instant+timedelta(minutes=10))
+        longer=queue_coverage(jobs,{**destination,'interval_minutes':20},None,instant,9000)
+        self.assertGreater(longer['minimum_minutes'],120)
+        self.assertLessEqual(longer['ready'],5)
 
 
 class AutomationCenterTest(TestCase):
@@ -261,6 +282,12 @@ class AutomationCenterTest(TestCase):
                 self.assertIn('Publicidade.',sent[0]['message'])
             provider.assert_called_once()
             events=self.call(root+'/operational-logs?group='+did,method='GET').json()['items']
+            advice=next(event for event in events if event['code']=='message_ai')
+            self.assertEqual(advice['job'],sent[0]['id'])
+            self.assertEqual(advice['details']['reason'],'ai_completed')
+            self.assertEqual(advice['details']['provider'],'groq')
+            self.assertEqual(advice['details']['input_tokens'],100)
+            self.assertEqual(advice['details']['output_tokens'],35)
             chain={event['code']:event for event in events if event.get('correlation')==sent[0]['correlation']}
             self.assertEqual(chain['candidate_prepared']['offer'],sent[0]['offerId'])
             self.assertEqual(chain['scout_finished']['details']['prepared'],1)
@@ -510,7 +537,8 @@ class AutomationCenterTest(TestCase):
         self.assertEqual(distribution.job(uid,tid,after[0]['id'])['state'],'pending')
         visible=self.call(root+'/operational-logs?group='+kitchen,method='GET').json()['items']
         trace=[event for event in visible if event.get('job')==pick]
-        self.assertEqual({event['code'] for event in trace},{'queued','expedited','reserved','simulated'})
+        self.assertEqual({event['code'] for event in trace},{'queued','expedited','reserved','simulated','message_ai'})
+        self.assertEqual(next(event['details']['reason'] for event in trace if event['code']=='message_ai'),'ai_native')
         self.assertEqual(len({event['correlation'] for event in trace}),1)
         stopped=self.call(root+'/groups/'+groups[0]['id']+'/operation',{'mode':'stopped','expected_revision':groups[0]['revision']},'PUT').json()
         edit=self.call(path+'/'+groups[0]['id'],{**prefs[groups[0]['id']],'expected_revision':stopped['revision'],'interval_minutes':30},'PUT')

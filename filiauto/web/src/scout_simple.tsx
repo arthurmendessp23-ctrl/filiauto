@@ -1,7 +1,7 @@
 import {ScoutFilters,emptyScoutCriteria,scoutPayload} from './scout_filters'
 import {useEffect,useState} from 'react'
 import {api,errorMessage,money,type Workspace,type Offer} from './api'
-import {ProductPhoto} from './ui'
+import {Empty,Icon,ProductPhoto} from './ui'
 import './scout_list.css'
 type Candidate={id:string;name:string;price_cents:number;image_url?:string|null;commission_cents?:number|null;discount_percent:number|null;rate_percent:number|null;rating:number|null;product_url:string}
 type SearchCursor={page:number;keyword_index:number}
@@ -35,15 +35,16 @@ export function ScoutPanel({workspace,onArt,suggestedNiche=''}:{workspace:Worksp
 
  return <div className="reference-scout">
   <section className="panel">
-   <h2>Pesquisar produtos</h2>
+   <div className="premium-section-title"><span><Icon name="scout"/></span><h2>Pesquisar produtos</h2></div>
    <form onSubmit={e=>{e.preventDefault();search()}}>
-    <ScoutFilters value={criteria} change={value=>{setCriteria(value);setNext(null)}}/>
+    <ScoutFilters collapseExtras value={criteria} change={value=>{setCriteria(value);setNext(null)}}/>
     <label>Produto ou palavra-chave (opcional)<input maxLength={120} placeholder="Ex.: frigideira antiaderente" value={keyword} onChange={e=>{setKeyword(e.target.value);setNext(null)}}/></label>
-    <button className="primary" disabled={busy||workspace.role!=='owner'}>Encontrar ofertas</button>
+    <button className="primary" disabled={busy||workspace.role!=='owner'}>{busy?'Buscando ofertas…':'Encontrar ofertas'}</button>
    </form>
   </section>
   {notice&&<p className="feedback" role="status">{notice} {notice.startsWith('Produto adicionado')&&<a href="/app?area=offers">Abrir Ofertas manuais</a>}</p>}
   {cachedAt&&<p className="muted">Resultados em cache · consultados às {new Date(cachedAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>}
+  {!items.length&&!busy&&!notice&&<Empty title="Pronto para garimpar">Escolha um nicho ou pesquise um produto da Shopee.</Empty>}
   <div className="scout-product-list">{items.map(item=><article className="panel scout-product" key={item.id}>
    <ProductPhoto src={item.image_url?'/api/v1'+root+'/scout/candidates/'+item.id+'/image':null} name={item.name}/>
    <div className="scout-product-copy">

@@ -1,9 +1,11 @@
 """Opt-in preparation schedules; publication remains with the distribution worker."""
 from datetime import timedelta
+from math import ceil
 import secrets
 from google.cloud import firestore
 from . import models,shopee
-from .distribution import Distribution,publication_key
+from .distribution import Distribution,automatic_order,publication_key
+from .publication_schedule import after_interval,next_publication
 from .group_operation import automation_access, mode, permits
 from .local_delivery import allowed
 from .destinations import Destinations
@@ -41,6 +43,36 @@ def wait_for(result,code,retry_at,evidence=None):
     result.update(status=code,retry_at=retry_at)
     result['reasons'][WAIT_REASONS[code]]=1
     if evidence:result['rate_evidence']=evidence
+
+
+def queue_coverage(jobs,destination,confirmed,instant,seconds,cap=QUEUE_CAP):
+    minutes=destination['interval_minutes']
+    lead=max(3*minutes,ceil((seconds or 0)/60)+2*minutes)
+    minimum=max(6*minutes,lead+minutes)
+    desired=min(cap,max(1,1440//minutes),max(12,ceil((minimum+3*minutes)/minutes)))
+    goal=desired*minutes
+    earliest=after_interval(instant,confirmed,minutes)
+    ready=0
+    first=None
+    jobs=sorted(jobs,key=lambda job:automatic_order(job,job['id'],instant))
+    for job in jobs:
+        offer=job.get('snapshot') or {}
+        expiry=job.get('expiresAt',instant)
+        if (job.get('dispatchAttemptedAt') or job.get('blocked') in {'photo_unavailable','price_verification'}
+                or expiry<=instant or not job.get('message')
+                or not offer.get('photo_asset') or not offer.get('url')
+                or offer.get('source')!='shopee' or (offer.get('price_cents') or 0)<=0
+                or not permits(destination,job)):
+            continue
+        slot=next_publication(max(earliest,job.get('dueAt',instant)),expiry,
+            destination.get('windows',[]),destination['timezone'],lambda _:True)
+        if slot is None:continue
+        first=first or slot
+        ready+=1
+        earliest=slot+timedelta(minutes=minutes)
+    return {'ready':ready,'minutes':ready*minutes,'minimum_minutes':min(goal,minimum),
+            'target_minutes':goal,'critical_minutes':min(goal,lead),'average_refill_seconds':seconds,
+            'next_publication':first,'target_count':desired}
 
 
 class Automations:
@@ -146,12 +178,16 @@ class Automations:
                     if not permits(destination,{'workflow':workflow}):
                         raise ValueError('Este grupo está usando outro modo.')
             if managed:
-                pending=self.active_jobs(tid,did).count().get(transaction=tx)[0][0].value
+                target_now=Destinations(self.op).get(uid,tid,did,tx)
+                coverage=self.coverage(tid,did,target_now,state,tx,cap=desired)
                 refilling=state.get('refilling',False)
-                phase='stocked' if pending>=desired or pending*2>desired and not refilling else 'disconnected' if not allowed(self.op,uid,tid,target,tx) else None
+                phase=('disconnected' if not allowed(self.op,uid,tid,target_now,tx) else
+                       'stocked' if coverage['minutes']>=coverage['target_minutes'] or
+                         (coverage['minutes']>coverage['minimum_minutes'] and not refilling) else None)
                 if phase:
                     tx.set(schedule,{**state,'phase':phase,'dueAt':now()+timedelta(seconds=REFILL_SECONDS),
-                                     'leaseUntil':now(),'refilling':False if phase=='stocked' else refilling})
+                                     'leaseUntil':now(),'refilling':False if phase=='stocked' else refilling,
+                                     'refillStartedAt':None if phase=='stocked' else state.get('refillStartedAt')})
                     return None,phase
             usage=tenant.collection('usage').document('automation-'+now().strftime('%Y-%m-%d'))
             day=usage.get(transaction=tx).to_dict() or {}
@@ -162,10 +198,12 @@ class Automations:
                 return None,'run_quota'
             tx.set(usage,{**day,'runs':day.get('runs',0)+1})
             tx.set(schedule,{**state,'fence':fence,'leaseUntil':now()+timedelta(minutes=5),'refilling':managed,
+                             **({'refillStartedAt':state.get('refillStartedAt') or now()} if managed else {}),
                              'dueAt':now()+timedelta(minutes=5 if managed else config['interval_minutes'])})
-            return state.get('cursor'),None
+            return (state.get('cursor'),coverage if managed else None),None
         cursor,idle=claim(self.db.transaction())
         if idle:return {'status':idle,'queued':0,'real_delivery':False}
+        cursor,coverage=cursor
         correlation=secrets.token_hex(16)
         trace={'operation':tid,'automation':aid,'group':did,'correlation':correlation}
         group_settings=(target or {}).get('groupConfig',{})
@@ -196,8 +234,7 @@ class Automations:
                 query=None
             elif config['source']=='scout':
                 if managed:
-                    pending=self.active_jobs(tid,did).count().get()[0][0].value
-                    attempt_limit=min(attempt_limit,max(0,desired-pending))
+                    attempt_limit=min(attempt_limit,max(0,coverage['target_count']-coverage['ready']))
                     next_delay=timedelta(seconds=REFILL_SECONDS)
                     if not allowed(self.op,uid,tid,target):
                         result['status']='disconnected'
@@ -418,27 +455,36 @@ class Automations:
             if managed:result.setdefault('status','error')
             note('Busca ou operação temporariamente indisponível')
         if managed:
-            continuing=bool(attempt_limit and not result['queued'] and 'status' not in result
+            continuing=bool(attempt_limit and 'status' not in result
                             and (more_details or not scan_exhausted))
             if 'status' not in result:
                 if result['queued']:result['status']='refilling'
                 elif result.get('quota'):result['status']='quota'
                 elif result.get('catalogue_error') and not result.get('last_search'):result['status']='catalogue_error'
                 else:result['status']='searching' if continuing else 'empty'
-            if not result['queued']:
-                unavailable=(result.get('catalogue_error') or {}).get('kind') in {'http','network'}
-                if unavailable:
-                    next_delay=timedelta(minutes=PROVIDER_RETRY_MINUTES)
-                elif continuing:
-                    next_delay=timedelta(seconds=CONTINUE_SECONDS)
+            unavailable=(result.get('catalogue_error') or {}).get('kind') in {'http','network'}
+            if unavailable:
+                next_delay=timedelta(minutes=PROVIDER_RETRY_MINUTES)
+            elif continuing and coverage['ready']+result['queued']<coverage['target_count']:
+                next_delay=timedelta(seconds=CONTINUE_SECONDS)
         @firestore.transactional
         def finish(tx):
             state=schedule.get(transaction=tx).to_dict() or {}
             if state.get('fence')!=fence:return
             current=now()
+            elapsed=max(1,round((current-(state.get('refillStartedAt') or result['at'])).total_seconds()))
+            measured=state.get('refillSeconds')
+            if managed and result['queued']:
+                measured=round((3*measured+elapsed)/4) if measured else elapsed
             next_run=max(current+timedelta(seconds=2),result['retry_at']) if result.get('retry_at') else current+next_delay
+            failures=0 if result.get('last_search') else state.get('catalogueFailures',0)
+            if managed and (result.get('catalogue_error') or {}).get('code')==10000 and not result.get('last_search') and scan_exhausted and not result.get('retry_at'):
+                next_run=current+timedelta(seconds=min(600,REFILL_SECONDS*2**failures))
+                failures=min(5,failures+1)
             tx.update(schedule,{'leaseUntil':current,'lastAt':current,'lastResult':result,'cursor':consumed,
                                'phase':result.get('status'),'dueAt':next_run,
+                               **({'refillSeconds':measured,'catalogueFailures':failures,
+                                   'refillStartedAt':current if result['queued'] else state.get('refillStartedAt')} if managed else {}),
                                **({'lastSearch':result['last_search']} if result.get('last_search') else {})})
             tx.create(tenant.collection('automationRuns').document(secrets.token_hex(16)),result)
             record(self.db,'scout_finished' if result['queued'] else 'scout_wait',tx=tx,**trace,
@@ -455,6 +501,17 @@ class Automations:
         for field,value in [('tenantId',tid),('destinationId',did),('workflow','automated')]:
             query=query.where(filter=firestore.FieldFilter(field,'==',value))
         return query.where(filter=firestore.FieldFilter('state','in',['pending','running']))
+
+    def coverage(self,tid,did,destination,schedule,tx=None,*,cap=QUEUE_CAP):
+        group=self.db.collection('tenants').document(tid).collection('destinations').document(did)
+        dispatch=group.collection('settings').document('dispatch').get(transaction=tx).to_dict() or {}
+        instant=now()
+        rows=self.active_jobs(tid,did).where(filter=firestore.FieldFilter('expiresAt','>',instant)).order_by(
+            'expiresAt',direction='DESCENDING').select(['snapshot.source','snapshot.photo_asset','snapshot.price_cents','snapshot.url',
+            'message','workflow','expiresAt','dueAt','dispatchAttemptedAt','expeditedAt','automaticOrderAt','priority','createdAt','blocked']
+            ).limit(QUEUE_CAP*2).stream(transaction=tx)
+        return queue_coverage(({'id':row.id,**row.to_dict()} for row in rows),destination,
+                              dispatch.get('confirmedAt'),instant,schedule.get('refillSeconds'),cap)
 
     def sweep(self,uid,tid,config,target,schedule,guard,result,note,desired,trace):
         scout=Scout(self.op)
@@ -487,6 +544,7 @@ class Automations:
             except shopee.CatalogueError as error:
                 result['errors']+=1
                 result['catalogue_error']={'kind':error.kind,'code':error.code}
+                if error.provider_category:result['catalogue_error']['category']=error.provider_category
                 note(str(error))
                 if error.kind=='graphql' and error.code==10000:
                     # One failed term must not pin this group's cursor. Provider waits

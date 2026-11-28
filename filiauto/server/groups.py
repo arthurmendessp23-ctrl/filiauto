@@ -475,6 +475,8 @@ def install(app,current_session):
     @app.get('/api/v1/workspaces/{tid}/groups/{did}/activity')
     def activity(tid:str,did:str,session=Depends(current_session)):
         from .distribution import Distribution
+        from .automations import Automations
+        from .shopee_gate import availability
         distribution=Distribution(app.state.operations)
         tenant=distribution.tenant(session['uid'],tid)
         destination=distribution.dest.get(session['uid'],tid,did)
@@ -484,6 +486,7 @@ def install(app,current_session):
         profile=key('group-scout:'+did)[:32]
         aid=key('group-automation:'+did)[:32]
         schedule=distribution.db.collection('automationSchedules').document(key(tid+':'+aid)).get().to_dict() or {}
+        coverage=Automations(app.state.operations).coverage(tid,did,destination,schedule)
         recent=schedule.get('lastResult') or {}
         phase=schedule.get('phase') if schedule.get('enabled') else 'not_scheduled' if mode(destination)=='automated' else 'paused'
         if phase in {'searching','analyzing','preparing'} and schedule.get('leaseUntil',now())<=now():phase='waiting'
@@ -501,6 +504,8 @@ def install(app,current_session):
             'matched':recent.get('matched') if recent else None,
             'prepared':recent.get('prepared'),
             'last_search':schedule.get('lastSearch'),
+            'coverage':coverage,
+            'integration_capacity':availability(tenant,now()),
             'last_sent':last_sent.get('completedAt') if last_sent else None,
             'next_search':schedule.get('dueAt') if schedule.get('enabled') else None,
             'phase':phase,

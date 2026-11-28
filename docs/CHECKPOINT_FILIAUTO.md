@@ -1,3 +1,15 @@
+## Cobertura das automações, SmartFlow e design compartilhado
+
+As rotinas agora usam ofertas prontas e slots possíveis para estimar cobertura por grupo. O limiar anterior usava a contagem de tarefas pendentes e em andamento, incluindo tarefas que podiam estar vencidas ou sem mídia utilizável. Com intervalo de 10 min, a nova política parte de meta de 120 min, atenção em 60 min e estado crítico em 30 min. A média persistida até a reposição ajusta a política dentro da capacidade existente. Pesquisa e publicação continuam independentes. O código Shopee 10000 mantém o cursor e tem espera progressiva se a varredura toda falhar. O motivo interno do evento original segue sem comprovação.
+
+O SmartFlow exibe a cobertura, o momento da reposição, a capacidade local de consulta e a origem da composição de mensagens por tarefa. A auditoria local conferiu a configuração cifrada, a separação entre os controles de mensagens e nichos e a existência de medições históricas. A revisão automática bloqueou o teste externo desta execução com a operação real. As validações de envio ficaram no transporte simulado.
+
+`premium.css` compartilha tokens da Central de IA. `PageHeading` padroniza ícone, título, descrição e ações. Landing, login, cadastro, onboarding, conta e administração mantêm a própria composição. Consulte o [guia de cobertura e SmartFlow](FILIAUTO_COBERTURA_SMARTFLOW.md).
+
+Os testes isolados cobriram três ciclos com 16 publicações simuladas, remoção por grupo, prioridade independente, filtros, validade, ausência de foto, 10000 e 429 simulados e evento de IA associado à tarefa. A amostra do emulador após a rodada dirigida foi de 0,12% de CPU e 447,9 MiB de RAM. Trata-se de leitura pontual de teste. O worker operacional não foi reiniciado.
+
+O build TypeScript/Vite e 16 rotas no Chrome passaram com dados controlados em 360, 390, 768, 1.024, 1.440 e 1.920 px. A aceitação incluiu cobertura no SmartFlow, menu recolhido e modal de ajuda da Central de IA.
+
 ## Recuperação de sessões do WhatsApp no Docker
 
 Na inicialização, o worker usa o mesmo perfil privado em `whatsapp-state`, indica **Reconectando** e aguarda a confirmação de prontidão do gateway. A parada fecha o navegador sem logout. A recuperação faz até duas novas tentativas após falhas transitórias, com 5 e 20 segundos de espera. Sessões desconectadas pelo usuário ou esquecidas continuam inativas.

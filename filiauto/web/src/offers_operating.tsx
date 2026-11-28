@@ -15,7 +15,7 @@ type Mode='manual'|'queue'|'scout'|'separate'
 type GroupConfig={offer_mode?:Mode|null; enabled?:boolean; prepared?:boolean; collect?:boolean; consent?:boolean; local_sending?:boolean; approval?:boolean; niche:string; interval_minutes:number; manual_interval_minutes?:number|null; manual_start?:string|null; manual_end?:string|null; manual_count?:number|null; manual_continuous?:boolean; automation_configured?:boolean; image?:boolean; message_template?:string; start:string; end:string; minimum_cents:number; maximum_cents:number; minimum_rate_percent?:number; minimum_discount_percent?:number; order?:string}
 type Group={id:string;name:string;channel:string;revision:string;manualPaused?:boolean;groupConfig?:GroupConfig}
 type Operation={mode:string;revision:string;blocker?:string|null;batch?:{state:string;releasedCount?:number|null}|null}
-type Activity={found:number;eligible:number;queued:number;sent:number;simulated:number;phase?:string;last_at?:string;last_search?:string;last_sent?:string;next_search?:string;search_status?:string;reasons?:Record<string,number>;rate_evidence?:'http_429'|'graphql_10030'|null;catalogue_error?:{kind:string;code?:number|null};last:{queued:number;duplicates:number;rejected:number;errors:number;attempted:number}}
+type Activity={found:number;eligible:number;queued:number;sent:number;simulated:number;coverage?:Coverage;phase?:string;last_at?:string;last_search?:string;last_sent?:string;next_search?:string;search_status?:string;reasons?:Record<string,number>;rate_evidence?:'http_429'|'graphql_10030'|null;catalogue_error?:{kind:string;code?:number|null};last:{queued:number;duplicates:number;rejected:number;errors:number;attempted:number}}
 function activityStatus(activity:Activity,niche?:string){
  if(activity.phase==='searching')return niche?'Buscando produtos para '+niche+'…':'Encontrando novas oportunidades…'
  if(activity.phase==='analyzing')return 'Analisando produtos…'
@@ -342,6 +342,7 @@ export function OffersOperating({workspace,initialLink='',initialTab='products',
     {legacyCursor&&<button className="secondary" onClick={()=>run(()=>loadLegacy(legacyCursor))}>Mais ofertas antigas</button>}
    </section>}
    {automation&&<section className="panel operation-activity"><h2>Atividade automática</h2>
+    {activity?.coverage&&<CoverageIndicator coverage={activity.coverage} phase={activity.phase}/>}
     {activity&&<div className="automation-kpis">{[['Encontradas na rodada',activity.found],['Elegíveis na rodada',activity.eligible],['Na fila',activity.queued],[selected?.channel==='simulation'?'Simuladas':'Enviadas',selected?.channel==='simulation'?activity.simulated:activity.sent]].map(([label,value])=><div key={label}><strong>{value}</strong><small>{label}</small></div>)}</div>}
     {activity&&!operation?.blocker&&<p role="status">{active?activityStatus(activity,config?.niche):'Automação pausada.'}</p>}
     {activity&&<div className="automation-activity-times">{([
@@ -397,3 +398,4 @@ export function OffersOperating({workspace,initialLink='',initialTab='products',
   </>}
  </div>
 }
+import {CoverageIndicator,type Coverage} from './smartflow'

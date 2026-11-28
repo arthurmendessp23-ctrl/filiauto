@@ -7,3 +7,4 @@ Leia o guia de instalação, o README em filiauto/ e docs/CHECKPOINT_FILIAUTO.md
 - Mantenha integrações opcionais e configurações seguras. Credenciais, sessões, bancos, dados pessoais e backups ficam fora do Git.
 - Execute os testes relacionados, atualize o checkpoint e abra um pull request sem reescrever o histórico.
 - Na inicialização, restaure apenas sessões ativas do WhatsApp. Use até duas novas tentativas para falhas transitórias. Reconectar reaproveita o perfil do volume privado. Nova vinculação exige confirmação explícita no painel.
+- Preserve a cobertura por grupo, o fence, o cursor e as esperas dos fornecedores. O guia de cobertura e SmartFlow documenta os estados, as evidências de IA e os tokens visuais compartilhados.

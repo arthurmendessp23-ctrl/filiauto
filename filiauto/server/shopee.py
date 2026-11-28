@@ -15,8 +15,8 @@ import httpx
 API = "https://open-api.affiliate.shopee.com.br/graphql"
 
 class CatalogueError(ValueError):
-    def __init__(self, kind, code=None):
-        self.kind, self.code = kind, code
+    def __init__(self, kind, code=None, provider_category=None):
+        self.kind, self.code, self.provider_category = kind, code, provider_category
         details = {
             'graphql': 'A Shopee devolveu um erro na consulta de catálogo.',
             'http': 'A consulta de catálogo recebeu uma resposta HTTP de erro.',
@@ -92,12 +92,18 @@ def search(keyword, page, credentials):
         if result.get('errors'):
             errors=result['errors']
             codes=set()
+            categories=set()
             if isinstance(errors,list):
                 for error in errors:
                     extensions=error.get('extensions') if isinstance(error,dict) else None
                     code=str(extensions.get('code','')) if isinstance(extensions,dict) else ''
                     if code.isascii() and code.isdigit() and len(code)<=6:codes.add(int(code))
-            raise CatalogueError('graphql',next(iter(codes)) if len(codes)==1 else None)
+                    if isinstance(error,dict):
+                        for message in (error.get('message'),(extensions or {}).get('message') if isinstance(extensions,dict) else None):
+                            if isinstance(message,str) and message.strip().casefold() in {'system error','internal error','internal server error'}:
+                                categories.add('system_error')
+            raise CatalogueError('graphql',next(iter(codes)) if len(codes)==1 else None,
+                                 next(iter(categories)) if len(categories)==1 else None)
         feed=result['data']['productOfferV2']
         if not isinstance(feed['nodes'],list) or len(feed['nodes'])>20:raise CatalogueError('contract')
         return {'nodes':feed['nodes'],'has_next':feed.get('pageInfo',{}).get('hasNextPage') is True}

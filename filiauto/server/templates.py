@@ -131,9 +131,10 @@ class Templates:
         # Destination's basic variables are a subset of the full message library.
         standard = models.Destination(name='Padrão').message_template
         from .message_preferences import MessagePreferences
-        snapshot['message'], display_name=MessagePreferences(self.p).format(tid,snapshot,tx,group=group,
+        snapshot['message'], display_name, ai_applied=MessagePreferences(self.p).format(tid,snapshot,tx,group=group,
             legacy_body=body if mid or body!=standard else None,message_name=message_name,styled_copy=styled_copy)
         if display_name!=snapshot['name']:snapshot['messageProductName']=display_name
+        if ai_applied:snapshot['aiCopyApplied']=True
         return snapshot
     def apply(self,uid,tid,oid,aid=None,mid=None,use_niche=False):
         offer=self.op.draft(uid,tid,oid,write=True)

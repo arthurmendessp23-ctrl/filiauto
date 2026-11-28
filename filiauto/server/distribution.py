@@ -812,6 +812,8 @@ class Distribution:
         ref=self.db.collection('distributionJobs').document(jid)
         suggested=None
         styled_copy=None
+        ai_evidence={}
+        trace={'operation':tid,'group':did,'automation':automation_id,'offer':oid,'correlation':correlation}
         if require_photo and workflow=='automated' and offer.get('source')=='shopee' and not ref.get().exists:
             from .ai import AI
             from .message_preferences import MessagePreferences
@@ -821,10 +823,11 @@ class Distribution:
             _,style=preferences.resolve(tid,group=did,legacy_body=legacy if legacy!=standard else None)
             explicit_template=preferences.enabled(tid) and (dest.get('automationMessageTemplate') or dest.get('message_template_id'))
             if style and not explicit_template:
-                copy,revision,_=AI(self.p).styled_copy(uid,tid,offer,style)
+                copy,revision,stats=AI(self.p).styled_copy(uid,tid,offer,style,trace=trace)
+                ai_evidence=stats.get('evidence',{})
                 if copy:styled_copy=(style,copy,revision)
             elif not style and not explicit_template:
-                suggested=AI(self.p).automatic_title(uid,tid,offer)
+                suggested=AI(self.p).automatic_title(uid,tid,offer,trace=trace,evidence=ai_evidence)
         @firestore.transactional
         def create(tx):
             self.tenant(uid,tid,True,tx=tx)
@@ -856,6 +859,7 @@ class Distribution:
                     if styled_copy and advisor.get('revision')==styled_copy[2]:active_copy=styled_copy
             snapshot=Templates(self.op).presentation(uid,tid,canonical,current,tx,group=did,
                 message_name=message_name,styled_copy=active_copy)
+            ai_applied=snapshot.pop('aiCopyApplied',False)
             automation_template=current.get('automationMessageTemplate') if workflow=='automated' else None
             if automation_template and self.p.features(tid,tx)['features'].get('custom_messages'):
                 from .templates import render_message
@@ -899,6 +903,12 @@ class Distribution:
             job_event(self.db,'queued',{'id':jid,**value},tx,photo=bool(snapshot.get('photo_asset')),
                       affiliate_link=bool(snapshot.get('url') and snapshot.get('source')=='shopee'),
                       message_ready=bool(value['message']),due_at=value['dueAt'],simulated=value['simulated'])
+            if require_photo and workflow=='automated':
+                applied=ai_applied and not (automation_template or explicit)
+                source=('ai_cache' if not ai_evidence.get('calls') else 'ai_completed') if applied else (
+                    'ai_fallback' if ai_evidence else 'ai_native')
+                job_event(self.db,'message_ai',{'id':jid,**value},tx,
+                    **{'task':'copy','outcome':'not_requested',**ai_evidence,'reason':source})
             for mid in {snapshot.get('photo_asset'),snapshot.get('logo_asset')}-{None}:
                 tx.set(tenant.collection('media').document(mid).collection('references').document('distribution-'+jid),{'tenantId':tid,'kind':'distribution','jobId':jid})
             tx.create(tenant.collection('audit').document(),{'actor':uid,'action':'distribution.queued.simulation','resource':jid,'at':now()})
